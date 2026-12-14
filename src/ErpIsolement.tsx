@@ -46,7 +46,7 @@ export function ErpIsolement({
   let riskParticular: "yes" | "no" | undefined;
   if (lateral === "yes" || stacked === "yes") {
     riskParticular = co6.yesno("rp", "CO 6 § 2", "L’établissement ou un tiers voisin est-il à risques particuliers ?", {
-      hint: "Oui si le règlement le classe ainsi, s’il abrite une installation classée (ICPE) à risque d’incendie ou d’explosion, ou si la commission de sécurité l’a décidé (fort potentiel calorifique, matières très inflammables).",
+      hint: "Oui si le règlement le classe ainsi (par exemple : magasins M et salles d’exposition T sans sprinkleurs, bibliothèques S), s’il abrite une installation classée (ICPE) à risque d’incendie ou d’explosion, ou si la commission de sécurité l’a décidé (fort potentiel calorifique, matières très inflammables).",
       infoYes: "Risques particuliers : les degrés d’isolement exigés sont augmentés.",
       infoNo: "Risques courants.",
     });

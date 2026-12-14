@@ -250,10 +250,16 @@ export function ErpConstruction({
       f.number(`${p}roadway`, "CO 2 § 2", impasse === "yes" ? "Largeur de la chaussée libre de stationnement" : "Largeur libre de la chaussée", "m", { test: (v) => v >= roadwayMin, expected: `${roadwayMin} m minimum` });
       f.number(`${p}length`, "CO 2 § 2", "Longueur de la section", "m", { test: (v) => v >= 10, expected: "10 m minimum" });
       f.number(`${p}slope`, "CO 2 § 2", "Pente maximale de la section", "%", { test: (v) => v <= 10, expected: "10 % maximum" });
-      f.number(`${p}spacing`, "CO 2 § 2", "Plus grande distance entre deux points d’accès voisins", "m", { test: (v) => v <= 20, expected: "20 m maximum" }, {
+      f.number(`${p}spacing`, "CO 2 § 2", "Plus grande distance entre deux points d’accès voisins", "m", {
+        test: (v) => v <= 20, expected: "20 m maximum",
+        failText: "Non conforme : plus de 20 m entre deux points d’accès. Il faut une voie échelle supplémentaire (ou des points d’accès en plus).",
+      }, {
         hint: "Points d’accès : balcons, coursives… d’où les pompiers atteignent les baies.",
       });
-      f.yesno(`${p}reach`, "CO 2 § 2", "Depuis la voie, les échelles atteignent-elles un point d’accès à chaque niveau ?", { expect: "yes", nc: "La position de la voie ne permet pas d’atteindre toutes les baies de la façade." });
+      f.yesno(`${p}reach`, "CO 2 § 2", "Depuis la voie, les échelles atteignent-elles un point d’accès à chaque niveau ?", {
+        expect: "yes", nc: "La position de la voie ne permet pas d’atteindre toutes les baies de la façade.",
+        hint: "Repère pratique (échelles de 30 m des pompiers) : voie parallèle à la façade, bord de chaussée entre 1 m et 8 m de la façade ; voie perpendiculaire, qui approche à moins de 1 m de la façade, baies à moins de 6 m.",
+      });
       if (f.yesno(`${p}public`, "CO 2 § 2", "La section est-elle située sur la voie publique ?") === "no") {
         f.yesno(`${p}link`, "CO 2 § 2", "Est-elle raccordée à une voie engins ?", { nested: true, expect: "yes", nc: "Une section hors voie publique doit être raccordée à une voie engins." });
       }

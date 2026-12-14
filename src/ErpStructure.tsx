@@ -120,7 +120,8 @@ export function ErpStructure({
     if (occupation === "whole") {
       if (hasFloors === "no" && hasBasement === "no") return "rdc";
       if (hasFloors === "no" && hasBasement === "yes") return "low";
-      if (hasFloors === "yes" && topHeight !== undefined) return topHeight < 8 ? "low" : topHeight <= 28 ? "high" : "igh";
+      // 8 m pile : ligne « moins de 8 m », la ligne suivante commençant au-delà de 8 m (8 < plancher bas ≤ 28 m).
+      if (hasFloors === "yes" && topHeight !== undefined) return topHeight <= 8 ? "low" : topHeight <= 28 ? "high" : "igh";
       return undefined;
     }
     if (occupation === "part") {
@@ -255,8 +256,9 @@ export function ErpStructure({
         nested: true, expect: "yes", nc: "Plénum trop chargé : le plafond ne peut pas être compté.",
         hint: "Les canalisations électriques ne sont pas comptées dans ce calcul.",
       });
-      co12.yesno("ceilingTest", "CO 12 § 1", "Le plafond est-il justifié selon l’annexe II de l’arrêté du 21 avril 1983 (procès-verbal d’essai) ?", {
-        nested: true, expect: "yes", nc: "Le rôle du plafond en cas d’incendie doit être justifié selon l’annexe II de l’arrêté du 21 avril 1983.",
+      co12.yesno("ceilingTest", "CO 12 § 1", "Le rôle du plafond en cas d’incendie est-il justifié par un procès-verbal de résistance au feu ?", {
+        nested: true, expect: "yes", nc: "Le rôle du plafond en cas d’incendie doit être justifié par un procès-verbal (arrêté du 22 mars 2004).",
+        hint: "Le CO 12 cite encore l’annexe II de l’arrêté du 21 avril 1983 : c’est aujourd’hui l’arrêté du 22 mars 2004 qui fixe les méthodes d’évaluation.",
       });
       co12.yesno("ceilingPosts", "CO 12 § 1", "Les poteaux protégés le sont-ils aussi dans la traversée du plénum ?", {
         nested: true, expect: "yes", nc: "La protection des poteaux et de leurs assemblages doit se poursuivre dans le plénum.",
@@ -393,7 +395,7 @@ export function ErpStructure({
               <>
                 <QuestionList questions={co12.questions} answers={answers} onAnswer={onAnswer} />
                 {requirementText && <p className="co-line strong">Exigence : <b>{requirementText}</b></p>}
-                {exactlyEight && <p className="co-line warning">Plancher bas à 8 m pile : le tableau ne tranche pas entre « moins de 8 m » et « plus de 8 m ». Le site applique la ligne la plus exigeante.</p>}
+                {exactlyEight && <p className="co-line">Plancher bas à 8 m pile : le site retient la ligne « moins de 8 m », car la ligne suivante ne commence qu’au-delà de 8 m (8 m &lt; plancher bas ≤ 28 m). À confirmer avec ton tuteur.</p>}
                 {stackedTiers?.stacked !== undefined && occupation === "part" && (
                   <p className="co-line">Tiers superposé repris de la partie 03 : <b>{stackedTiers.stacked === "yes" ? `oui${stackedTiers.floorHours ? `, plancher d’isolement CF ${stackedTiers.floorHours} h (CO 9)` : ""}` : "non"}</b></p>
                 )}
@@ -423,6 +425,7 @@ export function ErpStructure({
                 <p className="co-line">Conditions vérifiées automatiquement : plancher bas du dernier niveau à moins de 8 m, 3ᵉ ou 4ᵉ catégorie, tout le bâtiment, {levels} niveau{(levels ?? 0) > 1 ? "x" : ""}.</p>
                 <QuestionList questions={co15.questions} answers={answers} onAnswer={onAnswer} />
                 <p className="co-line">Les escaliers n’ont pas besoin d’être protégés (atténuation du CO 52 § 3 a) si la distribution intérieure respecte le CO 24 § 1.</p>
+                <p className="co-line">En pratique, toutes ces conditions sont très rarement réunies en même temps (notamment les matériaux incombustibles) : la dispense du CO 15 s’obtient rarement.</p>
               </>
             )}
             {statusLine(co15Dispense, "CO 15", co15Eligible,
