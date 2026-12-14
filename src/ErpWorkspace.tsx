@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { usePersistentState } from "./persist";
+import { useGroupement } from "./ErpGroupement";
 
 export type ErpClassification = {
   type: string;
@@ -113,6 +114,8 @@ export function ErpWorkspace({
   const [xMode, setXMode] = usePersistentState<XMode>("classement.xMode", "omnisports");
   const [rSubtype, setRSubtype] = usePersistentState<RSubtype>("classement.rSubtype", "other");
   const [rSingleUpper, setRSingleUpper] = usePersistentState("classement.rSingleUpper", false);
+  const [groupMode, setGroupMode] = usePersistentState("classement.groupMode", false);
+  const group = useGroupement(groupMode, onClassification);
 
   const value = (key: string) => values[key] ?? 0;
   const setValue = (key: string, next: number) =>
@@ -471,35 +474,45 @@ export function ErpWorkspace({
   const classifiedTotal = type === "L" ? lClassificationTotal : type === "J" ? calculation.total : genericClassificationTotal;
 
   useEffect(() => {
+    if (groupMode) return; // en mode groupement, c’est le GN 2 qui transmet le classement
     onClassification?.({ type, category: classifiedCategory, total: classifiedTotal });
-  }, [onClassification, type, classifiedCategory, classifiedTotal]);
+  }, [onClassification, groupMode, type, classifiedCategory, classifiedTotal]);
 
   return (
     <section className="erp-builder">
       <header className="erp-builder-heading">
         <span>Analyse réglementaire ERP</span>
-        <h1>Calcul de l’effectif</h1>
-        <p>Sélectionnez l’utilisation principale, puis renseignez uniquement les données du projet.</p>
+        <h1>{groupMode ? "Classement d’un groupement" : "Calcul de l’effectif"}</h1>
+        <p>{groupMode ? "Décrivez chaque exploitation : le site classe chacune seule, puis le groupement (GN 2)." : "Sélectionnez l’utilisation principale, puis renseignez uniquement les données du projet."}</p>
       </header>
 
       <div className="erp-builder-layout">
         <div className="erp-builder-form">
           <section className="erp-question-card">
             <span className="erp-step">01</span>
-            <label className="erp-main-select">
-              <strong>Quel est le type principal d’utilisation ?</strong>
-              <select
-                value={type}
-                onChange={(event) => setType(event.target.value as ErpType)}
-              >
-                {ERP_TYPES.map((item) => (
-                  <option value={item.code} key={item.code}>
-                    {item.code} — {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="erp-choice-row gn-mode">
+              <span>L’établissement regroupe-t-il plusieurs exploitations non isolées entre elles (GN 2) ?</span>
+              <button type="button" className={groupMode ? "active" : ""} onClick={() => setGroupMode(true)}>Oui</button>
+              <button type="button" className={!groupMode ? "active" : ""} onClick={() => setGroupMode(false)}>Non</button>
+            </div>
+            {!groupMode && (
+              <label className="erp-main-select">
+                <strong>Quel est le type principal d’utilisation ?</strong>
+                <select
+                  value={type}
+                  onChange={(event) => setType(event.target.value as ErpType)}
+                >
+                  {ERP_TYPES.map((item) => (
+                    <option value={item.code} key={item.code}>
+                      {item.code} — {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </section>
+
+          {groupMode ? group.form : (<>
 
           <section className="erp-question-card">
             <span className="erp-step">02</span>
@@ -975,8 +988,10 @@ export function ErpWorkspace({
               </div>
             </section>
           )}
+          </>)}
         </div>
 
+        {groupMode ? group.aside : (
         <aside className="erp-calculation">
           <small>{selected.article} · Résultat automatique</small>
           <h2>Effectif du public</h2>
@@ -1045,6 +1060,7 @@ export function ErpWorkspace({
             Les résultats fractionnaires sont arrondis à l’entier supérieur.
           </p>
         </aside>
+        )}
       </div>
     </section>
   );

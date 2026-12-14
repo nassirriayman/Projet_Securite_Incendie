@@ -704,3 +704,23 @@ button { color: inherit; }
 
 /* Classement des types M à Y — note d’information */
 .erp-inline-note { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border-radius: 10px; background: #eef4ff; color: #24427a; font-size: .84rem; line-height: 1.5; }
+
+/* GN 2 — groupement d’exploitations */
+.gn-mode { margin: 0 52px 18px 0; }
+.gn-mode:last-child { margin-bottom: 0; }
+.gn-rows { display: grid; gap: 16px; margin-top: 16px; }
+.gn-row { padding: 18px; border: 1px solid #e4e5e8; border-radius: 16px; background: #fbfbfb; }
+.gn-row-head { display: grid; grid-template-columns: 34px minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-bottom: 12px; }
+.gn-row-head .erp-mode-select { padding: 10px 12px; }
+.gn-index { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: #17181b; color: #fff; font-size: .8rem; font-weight: 900; }
+.gn-remove { padding: 9px 12px; border: 1px solid #d5d6d9; border-radius: 9px; background: #fff; color: #555960; font-weight: 800; cursor: pointer; }
+.gn-remove:hover { border-color: var(--red); color: var(--red); }
+.gn-row-result { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: #f1f1f2; color: #43464b; font-size: .82rem; line-height: 1.5; }
+.gn-row-result.nc { background: var(--red-soft); color: var(--red); font-weight: 700; }
+@media (max-width: 760px) { .gn-row-head { grid-template-columns: 34px minmax(0, 1fr); } .gn-row-head > :nth-child(n+3) { grid-column: 1 / -1; } .gn-mode { margin-right: 0; margin-top: 40px; } }
+.gn-add { justify-self: start; padding: 10px 14px; border: 1px dashed #e54822; border-radius: 9px; background: #fff; color: #e54822; font-weight: 800; cursor: pointer; }
+.gn-add:hover { background: #fff3ef; }
+.gn-row-head > .erp-mode-select { grid-column: auto; }
+@media (max-width: 760px) { .gn-row-head > .erp-mode-select { grid-column: 1 / -1; } }
+.gn-row-head > .gn-remove { grid-column: -2 / -1; }
+@media (max-width: 760px) { .gn-row-head > .gn-remove { grid-column: 1 / -1; justify-self: start; } }
