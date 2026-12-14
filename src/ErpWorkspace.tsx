@@ -11,6 +11,10 @@ const categoryFromTotal = (total: number): 1 | 2 | 3 | 4 =>
   total > 1500 ? 1 : total >= 701 ? 2 : total >= 301 ? 3 : 4;
 
 type ErpType = "J" | "L" | "M" | "N" | "O" | "P" | "R" | "S" | "T" | "U" | "V" | "W" | "X" | "Y";
+type RSubtype = "early" | "other" | "sleeping";
+
+/** Seuils du 1er groupe (PE 2 § 2) : effectif du public en sous-sol, en étages, et sur l’ensemble des niveaux. */
+type FirstGroupThresholds = { basement?: number; floors?: number; total: number; basementForbidden?: boolean };
 type JSubtype = "elderly" | "disabled";
 type LActivity = "a" | "b" | "c" | "d" | "e" | "f" | "g";
 type LMode = "audience" | "meeting";
@@ -107,6 +111,8 @@ export function ErpWorkspace({
   const [vMode, setVMode] = usePersistentState<VMode>("classement.vMode", "seats");
   const [wMode, setWMode] = usePersistentState<WMode>("classement.wMode", "declared");
   const [xMode, setXMode] = usePersistentState<XMode>("classement.xMode", "omnisports");
+  const [rSubtype, setRSubtype] = usePersistentState<RSubtype>("classement.rSubtype", "other");
+  const [rSingleUpper, setRSingleUpper] = usePersistentState("classement.rSingleUpper", false);
 
   const value = (key: string) => values[key] ?? 0;
   const setValue = (key: string, next: number) =>
@@ -403,12 +409,66 @@ export function ErpWorkspace({
         ? `Premier groupe atteint par le seuil de ${lTotalThreshold} personnes au total. La catégorie est calculée sur ${lClassificationTotal} personnes, personnel compris.`
         : `Premier groupe atteint par le seuil de ${lBasementThreshold} personnes en sous-sol. La catégorie est calculée sur ${lClassificationTotal} personnes, personnel compris.`;
 
+  /* ---------- Classement des types M à Y (PE 2 § 2) ---------- */
+  const genericType = type !== "J" && type !== "L";
+  const uWithBeds = value("uBeds") > 0;
+  const genericThresholds: FirstGroupThresholds | undefined = (() => {
+    switch (type) {
+      case "M": return { basement: 100, floors: 100, total: 200 };
+      case "N": return { basement: 100, floors: 200, total: 200 };
+      case "O": return { total: 100 };
+      case "P": return { basement: 20, floors: 100, total: 120 };
+      case "R":
+        if (rSubtype === "early") return { floors: rSingleUpper ? 20 : 1, total: 100, basementForbidden: true };
+        if (rSubtype === "sleeping") return { total: 30 };
+        return { basement: 100, floors: 100, total: 200 };
+      case "S": case "T": case "W": case "X": case "Y": return { basement: 100, floors: 100, total: 200 };
+      case "U": return { total: uWithBeds ? 20 : 100 };
+      case "V": return { basement: 100, floors: 200, total: 300 };
+      default: return undefined;
+    }
+  })();
+  // Pour U, le personnel est déjà compté dans l’effectif : il ne compte pas pour les seuils du public.
+  const genericStaffInTotal = type === "U" ? occupancy(value("uBeds"), 3) : 0;
+  const genericPublic = Math.max(0, calculation.total - genericStaffInTotal);
+  const gBasement = value(`g${type}Basement`);
+  const gFloors = value(`g${type}Floors`);
+  const gStaff = type === "U" ? 0 : occupancy(value(`g${type}Staff`));
+  const genericInvalid = genericType && gBasement + gFloors > genericPublic;
+  const genericReached: string[] = [];
+  if (genericThresholds) {
+    if (genericPublic >= genericThresholds.total) genericReached.push(`${genericThresholds.total} personnes au total`);
+    if (genericThresholds.basement !== undefined && gBasement >= genericThresholds.basement) genericReached.push(`${genericThresholds.basement} personnes en sous-sol`);
+    if (genericThresholds.floors !== undefined && gFloors >= genericThresholds.floors) genericReached.push(`${genericThresholds.floors} ${genericThresholds.floors === 1 ? "personne" : "personnes"} en étages`);
+  }
+  const genericFirstGroup = genericReached.length > 0;
+  const genericClassificationTotal = calculation.total + gStaff;
+  const genericCategoryNumber = !genericType || !genericThresholds || genericInvalid
+    ? null
+    : !genericFirstGroup ? 5 : categoryFromTotal(genericClassificationTotal);
+  const genericThresholdText = genericThresholds
+    ? [
+      genericThresholds.basement !== undefined ? `${genericThresholds.basement} en sous-sol` : "",
+      genericThresholds.floors !== undefined ? `${genericThresholds.floors} en étages` : "",
+      `${genericThresholds.total} au total`,
+    ].filter(Boolean).join(", ")
+    : "";
+  const genericCategoryLabel = genericCategoryNumber === null
+    ? "Valeur à corriger"
+    : genericCategoryNumber === 1 ? "1ʳᵉ catégorie" : `${genericCategoryNumber}ᵉ catégorie`;
+  const genericReason = genericInvalid
+    ? "L’effectif indiqué en sous-sol et en étages dépasse l’effectif total du public."
+    : !genericFirstGroup
+      ? `Seuils du premier groupe non atteints (${genericThresholdText}) : petit établissement de 5ᵉ catégorie.`
+      : `Premier groupe atteint par le seuil de ${genericReached.join(" et de ")}. La catégorie est calculée sur ${genericClassificationTotal} personnes, personnel compris.`;
+  const rBasementForbidden = type === "R" && rSubtype === "early" && gBasement > 0;
+
   // Classement transmis aux autres parties de l’analyse ERP (articles CO…)
   const jCategoryNumber = !jFirstGroup ? 5 : categoryFromTotal(calculation.total);
   const lCategoryNumber = lBasementInvalid ? null : !lThresholdReached ? 5 : categoryFromTotal(lClassificationTotal);
   const classifiedCategory =
-    calculation.total <= 0 ? null : type === "J" ? jCategoryNumber : type === "L" ? lCategoryNumber : null;
-  const classifiedTotal = type === "L" ? lClassificationTotal : calculation.total;
+    calculation.total <= 0 ? null : type === "J" ? jCategoryNumber : type === "L" ? lCategoryNumber : genericCategoryNumber;
+  const classifiedTotal = type === "L" ? lClassificationTotal : type === "J" ? calculation.total : genericClassificationTotal;
 
   useEffect(() => {
     onClassification?.({ type, category: classifiedCategory, total: classifiedTotal });
@@ -843,6 +903,78 @@ export function ErpWorkspace({
               )}
             </div>
           </section>
+
+          {genericType && genericThresholds && (
+            <section className="erp-question-card">
+              <span className="erp-step">03</span>
+              <div className="erp-type-title">
+                <small>PE 2 § 2 · Seuils du 1ᵉʳ groupe</small>
+                <h2>Classement du type {selected.code}</h2>
+                <p>Seuils pour ce type : {genericThresholdText}. Un seul seuil atteint suffit pour passer au 1ᵉʳ groupe.</p>
+              </div>
+              <div className="erp-fields-grid">
+                {type === "R" && (
+                  <label className="erp-mode-select">
+                    <span>Nature de l’établissement d’enseignement</span>
+                    <select value={rSubtype} onChange={(event) => setRSubtype(event.target.value as RSubtype)}>
+                      <option value="early">École maternelle, crèche, halte-garderie ou jardin d’enfants</option>
+                      <option value="other">Autre établissement d’enseignement ou de formation</option>
+                      <option value="sleeping">Établissement avec locaux réservés au sommeil</option>
+                    </select>
+                  </label>
+                )}
+                {(genericThresholds.basement !== undefined || genericThresholds.basementForbidden) && (
+                  <NumberField
+                    label="Effectif du public en sous-sol"
+                    value={gBasement}
+                    onChange={(next) => setValue(`g${type}Basement`, Math.floor(next))}
+                    unit="personnes"
+                    hint={genericThresholds.basementForbidden
+                      ? "Ces activités sont interdites en sous-sol : laissez 0."
+                      : "Tous sous-sols confondus. Laissez 0 s’il n’y a pas de public en sous-sol. Compris dans l’effectif total."}
+                  />
+                )}
+                {genericThresholds.floors !== undefined && (
+                  <NumberField
+                    label="Effectif du public en étages"
+                    value={gFloors}
+                    onChange={(next) => setValue(`g${type}Floors`, Math.floor(next))}
+                    unit="personnes"
+                    hint="Tous étages confondus, hors rez-de-chaussée. Compris dans l’effectif total."
+                  />
+                )}
+                {type === "R" && rSubtype === "early" && gFloors > 0 && (
+                  <div className="erp-choice-row">
+                    <span>L’établissement n’a-t-il qu’un seul niveau, situé en étage ?</span>
+                    <button type="button" className={rSingleUpper ? "active" : ""} onClick={() => setRSingleUpper(true)}>Oui</button>
+                    <button type="button" className={!rSingleUpper ? "active" : ""} onClick={() => setRSingleUpper(false)}>Non</button>
+                  </div>
+                )}
+                {type !== "U" && (
+                  <NumberField
+                    label="Personnel à ajouter pour le classement en catégorie"
+                    value={value(`g${type}Staff`)}
+                    onChange={(next) => setValue(`g${type}Staff`, next)}
+                    unit="personnes"
+                    hint="Ne pas compter le personnel installé dans des locaux indépendants disposant de leurs propres dégagements. Il ne compte pas pour les seuils du 1ᵉʳ groupe."
+                  />
+                )}
+                {type === "U" && (
+                  <p className="erp-inline-note">
+                    {uWithBeds
+                      ? "Établissement avec hébergement (des lits sont déclarés) : seuil de 20 personnes. Le personnel est déjà compté dans l’effectif : il sert à la catégorie, pas au seuil."
+                      : "Établissement sans hébergement (aucun lit déclaré) : seuil de 100 personnes."}
+                  </p>
+                )}
+                {rBasementForbidden && (
+                  <p className="erp-inline-warning">Les écoles maternelles, crèches, haltes-garderies et jardins d’enfants sont interdits en sous-sol (PE 2 § 2).</p>
+                )}
+                {genericInvalid && (
+                  <p className="erp-inline-warning">L’effectif en sous-sol et en étages ne peut pas dépasser l’effectif total du public ({genericPublic} personnes).</p>
+                )}
+              </div>
+            </section>
+          )}
         </div>
 
         <aside className="erp-calculation">
@@ -890,6 +1022,22 @@ export function ErpWorkspace({
                 <b>{lClassificationTotal}</b>
               </div>
               <p>{lClassificationReason}</p>
+            </div>
+          )}
+
+          {genericType && genericThresholds && calculation.total > 0 && (
+            <div className="erp-calculation-rows" aria-live="polite">
+              <div>
+                <span>Classement ERP</span>
+                <b>{genericCategoryLabel}</b>
+              </div>
+              {genericFirstGroup && !genericInvalid && (
+                <div>
+                  <span>Effectif retenu pour la catégorie</span>
+                  <b>{genericClassificationTotal}</b>
+                </div>
+              )}
+              <p>{genericReason}</p>
             </div>
           )}
 

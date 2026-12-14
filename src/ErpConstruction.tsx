@@ -364,7 +364,7 @@ export function ErpConstruction({
           <Card id="co-classement" step="00" kicker="Établissement" title="Catégorie">
             <QuestionList questions={base.questions} answers={answers} onAnswer={onAnswer} />
             {effectifAuto !== undefined && <p className="co-line">Effectif repris du classement : <b>{fmt(effectifAuto)} personnes</b></p>}
-            {category === null && <p className="co-line warning">Le classement automatique existe pour les types J et L. Pour les autres types, choisissez la catégorie.</p>}
+            {category === null && <p className="co-line warning">Le classement n’est pas encore complet dans la partie 01 (effectif à renseigner ou valeur à corriger). Complétez-le, ou choisissez la catégorie ici.</p>}
             {category === 5 && <p className="co-line">5ᵉ catégorie : les articles CO ne s’appliquent pas. L’établissement relève des articles PE (petits établissements).</p>}
           </Card>
 

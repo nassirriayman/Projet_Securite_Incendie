@@ -701,3 +701,6 @@ button { color: inherit; }
   .erp-nav-footer { margin-top: 12px; padding-top: 12px; }
 }
 @media (max-width: 680px) { .erp-nav-head .save-state { display: flex; } }
+
+/* Classement des types M à Y — note d’information */
+.erp-inline-note { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border-radius: 10px; background: #eef4ff; color: #24427a; font-size: .84rem; line-height: 1.5; }
