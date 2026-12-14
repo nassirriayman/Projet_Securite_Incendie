@@ -6,196 +6,215 @@ import type { ErpClassification } from "./ErpWorkspace";
 /* ------------------------------------------------------------------ */
 
 type Category = 1 | 2 | 3 | 4 | 5;
-type CategoryMode = "auto" | "1" | "2" | "3" | "4" | "5";
-type Distribution = "traditional" | "sectors" | "compartments";
-type YesNo = "yes" | "no" | undefined;
-type Status = "ok" | "nc" | "todo" | "na";
-type ManualAnswer = "ok" | "nc" | "na";
+type Status = "ok" | "nc" | "todo" | "info";
+type Answer = number | string | undefined;
+type Option = { value: string; label: string };
 export type CoSectionId = "co1" | "co2" | "co3" | "co4" | "co5";
-type Variant3500 = "twoOpposite" | "three" | "four";
 
-type DesserteKind = "engins" | "echelle" | "espaceLibre" | "voie6" | "impasse8" | "passage";
-type MeasureKey =
-  | "width" | "roadway" | "radius" | "widening" | "clearHeight" | "slope"
-  | "length" | "accessSpacing" | "smallest" | "exitsWidth" | "distanceToRoad"
-  | "accessWidth" | "passageDistance";
-
-type Desserte = {
-  id: number;
-  facade: string;
-  kind: DesserteKind;
-  values: Partial<Record<MeasureKey, number>>;
-  shortSection: boolean;
-  impasse: boolean;
-  straight: boolean;
-  passageMode: "covered" | "open";
-};
-
-type Check = {
+type Question = {
   id: string;
   section: CoSectionId;
   article: string;
   label: string;
-  status: Status;
-  detail?: string;
-  manual?: boolean;
-  allowNa?: boolean;
-  owner?: string;
+  hint?: string;
+  kind: "number" | "yesno" | "choice" | "select";
+  unit?: string;
+  options?: Option[];
+  nested?: boolean;
+  result?: { status: Status; text: string };
 };
 
+type NumberRule = {
+  test: (value: number) => boolean;
+  expected: string;
+  /** Statut affiché si la règle n’est pas respectée (par défaut : non conforme). */
+  failStatus?: Status;
+  failText?: string;
+  /** Force l’état « en attente » quand une donnée liée manque. */
+  pending?: boolean;
+};
+
+type QuestionOptions = { hint?: string; nested?: boolean; section?: CoSectionId };
+
+/** Ordre logique du contrôle : le CO 4 fixe le nombre de façades à contrôler au CO 2. */
 export const CO_ARTICLES: Array<{ id: CoSectionId; anchor: string; code: string; title: string }> = [
   { id: "co1", anchor: "co-1", code: "CO 1", title: "Conception et desserte" },
-  { id: "co2", anchor: "co-2", code: "CO 2", title: "Voies engins, voies échelles, espaces libres" },
-  { id: "co3", anchor: "co-3", code: "CO 3", title: "Façades et baies accessibles" },
   { id: "co4", anchor: "co-4", code: "CO 4", title: "Nombre de façades accessibles" },
+  { id: "co2", anchor: "co-2", code: "CO 2", title: "Desserte de chaque façade" },
+  { id: "co3", anchor: "co-3", code: "CO 3", title: "Façades et baies accessibles" },
   { id: "co5", anchor: "co-5", code: "CO 5", title: "Espaces libres et secteurs" },
 ];
 
-const KIND_LABELS: Record<DesserteKind, string> = {
-  engins: "Voie engins (CO 2 § 1)",
-  echelle: "Voie échelle (CO 2 § 2)",
-  espaceLibre: "Espace libre (CO 2 § 3)",
-  voie6: "4ᵉ cat. — Voie de 6 m (CO 4 e)",
-  impasse8: "4ᵉ cat. — Impasse de 8 m (CO 4 e)",
-  passage: "4ᵉ cat. en RDC — Passage de 1,80 m (CO 4 e)",
-};
-
-const KIND_HELP: Record<DesserteKind, string> = {
-  engins: "Voie sur laquelle les camions de pompiers peuvent rouler et manœuvrer.",
-  echelle: "Morceau de voie engins renforcé et élargi où le camion échelle se met en station au pied de la façade.",
-  espaceLibre: "Zone dégagée devant la façade, où les secours accèdent à pied avec leur matériel.",
-  voie6: "Dérogation de la 4ᵉ catégorie : voie plus étroite. Les autres caractéristiques de la voie engins (force portante, hauteur libre, pente, virages) restent à vérifier, car les engins doivent pouvoir y circuler.",
-  impasse8: "Dérogation de la 4ᵉ catégorie : impasse de 8 m. Les autres caractéristiques de la voie engins restent à vérifier.",
-  passage: "Établissement de 4ᵉ catégorie en rez-de-chaussée : les sorties peuvent donner sur un passage piéton qui rejoint des voies engins à ses deux extrémités.",
-};
-
-const DISTRIBUTION_LABELS: Record<Distribution, string> = {
-  traditional: "Cloisonnement traditionnel",
-  sectors: "Secteurs",
-  compartments: "Compartiments",
-};
-
-const STATUS_LABELS: Record<Status, string> = {
-  ok: "Conforme",
-  nc: "Non conforme",
-  todo: "À vérifier",
-  na: "Sans objet",
-};
-
 const fmt = (value: number) => value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
 const catLabel = (category: Category) => (category === 1 ? "1ʳᵉ catégorie" : `${category}ᵉ catégorie`);
-const isVoie = (kind: DesserteKind) => kind === "engins" || kind === "echelle" || kind === "voie6" || kind === "impasse8";
-
-const newDesserte = (id: number): Desserte => ({
-  id,
-  facade: `Façade ${id}`,
-  kind: "engins",
-  values: {},
-  shortSection: false,
-  impasse: false,
-  straight: false,
-  passageMode: "covered",
-});
 
 /* ------------------------------------------------------------------ */
-/*  Petits composants de saisie                                        */
+/*  Constructeur de questions                                          */
 /* ------------------------------------------------------------------ */
 
-function MeasureField({
-  label,
-  value,
-  onChange,
-  unit,
-  hint,
+function createBuilder(section: CoSectionId, answers: Record<string, Answer>) {
+  const questions: Question[] = [];
+  const num = (id: string) => (typeof answers[id] === "number" ? (answers[id] as number) : undefined);
+  const str = (id: string) => (typeof answers[id] === "string" ? (answers[id] as string) : undefined);
+
+  const number = (id: string, article: string, label: string, unit: string, rule?: NumberRule, opts: QuestionOptions = {}) => {
+    const value = num(id);
+    let result: Question["result"];
+    if (rule) {
+      if (value === undefined || rule.pending) {
+        result = { status: "todo", text: `Exigence : ${rule.expected}` };
+      } else if (rule.test(value)) {
+        result = { status: "ok", text: `Conforme — exigence : ${rule.expected}` };
+      } else {
+        result = {
+          status: rule.failStatus ?? "nc",
+          text: rule.failText ?? `Non conforme : ${fmt(value)} ${unit} pour une exigence de ${rule.expected}`,
+        };
+      }
+    }
+    questions.push({ id, section: opts.section ?? section, article, label, hint: opts.hint, kind: "number", unit, nested: opts.nested, result });
+    return value;
+  };
+
+  const yesno = (
+    id: string, article: string, label: string,
+    opts: QuestionOptions & { expect?: "yes" | "no"; nc?: string; ok?: string; infoYes?: string; infoNo?: string } = {},
+  ) => {
+    const value = str(id) as "yes" | "no" | undefined;
+    let result: Question["result"];
+    if (value && opts.expect) {
+      result = value === opts.expect ? { status: "ok", text: opts.ok ?? "Conforme" } : { status: "nc", text: opts.nc ?? "Non conforme" };
+    } else if (value === "yes" && opts.infoYes) {
+      result = { status: "info", text: opts.infoYes };
+    } else if (value === "no" && opts.infoNo) {
+      result = { status: "info", text: opts.infoNo };
+    }
+    questions.push({ id, section: opts.section ?? section, article, label, hint: opts.hint, kind: "yesno", nested: opts.nested, result });
+    return value;
+  };
+
+  const choice = (
+    id: string, article: string, label: string, options: Option[],
+    opts: QuestionOptions & { select?: boolean; results?: Record<string, { status: Status; text: string }> } = {},
+  ) => {
+    const value = str(id);
+    questions.push({
+      id, section: opts.section ?? section, article, label, hint: opts.hint,
+      kind: opts.select ? "select" : "choice", options, nested: opts.nested,
+      result: value ? opts.results?.[value] : undefined,
+    });
+    return value;
+  };
+
+  return { questions, number, yesno, choice, num, str };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Affichage                                                          */
+/* ------------------------------------------------------------------ */
+
+function QuestionList({
+  questions,
+  answers,
+  onAnswer,
 }: {
-  label: string;
-  value: number | undefined;
-  onChange: (value: number | undefined) => void;
-  unit: string;
-  hint?: string;
+  questions: Question[];
+  answers: Record<string, Answer>;
+  onAnswer: (id: string, value: Answer) => void;
+}) {
+  let index = 0;
+  return (
+    <div className="co-questions">
+      {questions.map((question) => {
+        if (!question.nested) index += 1;
+        const value = answers[question.id];
+        return (
+          <div className={`co-q ${question.nested ? "nested" : ""}`} key={question.id}>
+            <span className="co-q-index">{question.nested ? "↳" : String(index).padStart(2, "0")}</span>
+            <div className="co-q-copy">
+              <h3>{question.label}</h3>
+              {question.hint && <p>{question.hint}</p>}
+            </div>
+            <div className="co-q-input">
+              {question.kind === "number" && (
+                <label className="co-num">
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={typeof value === "number" ? value : ""}
+                    placeholder="—"
+                    aria-label={question.label}
+                    onChange={(event) =>
+                      onAnswer(question.id, event.target.value === "" ? undefined : Math.max(0, Number(event.target.value)))
+                    }
+                  />
+                  <span>{question.unit}</span>
+                </label>
+              )}
+              {question.kind === "yesno" && (
+                <div className="choices">
+                  {(["yes", "no"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      className={`choice ${value === option ? "selected" : ""}`}
+                      onClick={() => onAnswer(question.id, value === option ? undefined : option)}
+                    >
+                      <span className="choice-dot" />
+                      {option === "yes" ? "Oui" : "Non"}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {question.kind === "choice" && (
+                <div className="choices co-choices">
+                  {question.options?.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`choice ${value === option.value ? "selected" : ""}`}
+                      onClick={() => onAnswer(question.id, value === option.value ? undefined : option.value)}
+                    >
+                      <span className="choice-dot" />
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {question.kind === "select" && (
+                <select className="co-select" aria-label={question.label} value={typeof value === "string" ? value : ""} onChange={(event) => onAnswer(question.id, event.target.value)}>
+                  {question.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              )}
+            </div>
+            {question.result && (
+              <p className={`co-q-result ${question.result.status}`}>
+                <small>{question.article}</small>
+                {question.result.text}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Card({
+  id, step, kicker, title, children,
+}: {
+  id: string; step: string; kicker: string; title: string; children: ReactNode;
 }) {
   return (
-    <label className="erp-number-field">
-      <span>{label}</span>
-      <div>
-        <input
-          type="number"
-          min="0"
-          step="any"
-          value={value ?? ""}
-          placeholder="—"
-          onChange={(event) =>
-            onChange(event.target.value === "" ? undefined : Math.max(0, Number(event.target.value)))
-          }
-        />
-        <small>{unit}</small>
+    <section className="erp-question-card co-anchor co-card" id={id}>
+      <span className="erp-step">{step}</span>
+      <div className="erp-type-title">
+        <small>{kicker}</small>
+        <h2>{title}</h2>
       </div>
-      {hint && <em>{hint}</em>}
-    </label>
-  );
-}
-
-function YesNoRow({ label, value, onChange }: { label: string; value: YesNo; onChange: (value: YesNo) => void }) {
-  return (
-    <div className="erp-choice-row">
-      <span>{label}</span>
-      <button type="button" className={value === "yes" ? "active" : ""} onClick={() => onChange(value === "yes" ? undefined : "yes")}>Oui</button>
-      <button type="button" className={value === "no" ? "active" : ""} onClick={() => onChange(value === "no" ? undefined : "no")}>Non</button>
-    </div>
-  );
-}
-
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
-  return (
-    <label className="co-toggle">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      <span>{label}</span>
-    </label>
-  );
-}
-
-function CheckRow({ check, onManual }: { check: Check; onManual: (id: string, answer: ManualAnswer) => void }) {
-  return (
-    <div className={`co-check ${check.status}`}>
-      <span className="co-check-status">{STATUS_LABELS[check.status]}</span>
-      <div className="co-check-copy">
-        <small>{check.article}</small>
-        <p>{check.label}</p>
-        {check.detail && <em>{check.detail}</em>}
-      </div>
-      {check.manual && (
-        <div className="co-check-actions">
-          <button type="button" className={check.status === "ok" ? "active ok" : ""} onClick={() => onManual(check.id, "ok")}>Conforme</button>
-          <button type="button" className={check.status === "nc" ? "active nc" : ""} onClick={() => onManual(check.id, "nc")}>Non conforme</button>
-          {check.allowNa && (
-            <button type="button" className={check.status === "na" ? "active na" : ""} onClick={() => onManual(check.id, "na")}>Sans objet</button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CheckList({ checks, onManual }: { checks: Check[]; onManual: (id: string, answer: ManualAnswer) => void }) {
-  if (!checks.length) return null;
-  return <div className="co-check-list">{checks.map((check) => <CheckRow key={check.id} check={check} onManual={onManual} />)}</div>;
-}
-
-function Learn({ children }: { children: ReactNode }) {
-  return (
-    <div className="co-learn">
-      <strong>Pour comprendre</strong>
-      <p>{children}</p>
-    </div>
-  );
-}
-
-function Requirement({ title, children, tone = "neutral" }: { title: string; children: ReactNode; tone?: "neutral" | "warning" }) {
-  return (
-    <div className={`co-requirement ${tone}`}>
-      <small>{title}</small>
-      <div>{children}</div>
-    </div>
+      {children}
+    </section>
   );
 }
 
@@ -210,376 +229,322 @@ export function ErpConstruction({
   classification: ErpClassification | null;
   onIssuesChange?: (issues: Record<CoSectionId, number>) => void;
 }) {
-  const [categoryMode, setCategoryMode] = useState<CategoryMode>("auto");
-  const [manualEffectif, setManualEffectif] = useState<number | undefined>();
-  const [height, setHeight] = useState<number | undefined>();
-  const [distribution, setDistribution] = useState<Distribution>("traditional");
-  const [groundFloorOnly, setGroundFloorOnly] = useState<YesNo>();
-  const [dessertes, setDessertes] = useState<Desserte[]>([newDesserte(1)]);
-  const [manual, setManual] = useState<Record<string, ManualAnswer>>({});
-  const [variant3500, setVariant3500] = useState<Variant3500>("twoOpposite");
-  const [perimeter, setPerimeter] = useState<number | undefined>();
-  const [accessibleLength, setAccessibleLength] = useState<number | undefined>();
-  const [upperRoomsOnFacades, setUpperRoomsOnFacades] = useState<YesNo>();
-  const [baieHeight, setBaieHeight] = useState<number | undefined>();
-  const [baieWidth, setBaieWidth] = useState<number | undefined>();
-  const [blindFacades, setBlindFacades] = useState<YesNo>();
-  const [blindBaieHeight, setBlindBaieHeight] = useState<number | undefined>();
-  const [blindBaieWidth, setBlindBaieWidth] = useState<number | undefined>();
-  const [blindSpacingMin, setBlindSpacingMin] = useState<number | undefined>();
-  const [blindSpacingMax, setBlindSpacingMax] = useState<number | undefined>();
-  const [blindVerticalOffset, setBlindVerticalOffset] = useState<number | undefined>();
-
-  /* ---------- Données de base ---------- */
-
-  const autoCategory = classification?.category ?? null;
-  const category: Category | null = categoryMode === "auto" ? autoCategory : (Number(categoryMode) as Category);
-  const effectifFromClassement = categoryMode === "auto" && autoCategory === 1 && classification ? classification.total : undefined;
-  const effectif = effectifFromClassement ?? manualEffectif;
-  const high = height !== undefined && height > 8;
-  const sectorsHigh = distribution === "sectors" && high;
-  const applicable = category !== null && category !== 5;
-
-  const answerManual = (id: string, answer: ManualAnswer) =>
-    setManual((current) => {
+  const [answers, setAnswers] = useState<Record<string, Answer>>({ cat: "auto" });
+  const onAnswer = (id: string, value: Answer) =>
+    setAnswers((current) => {
       const next = { ...current };
-      if (next[id] === answer) delete next[id];
-      else next[id] = answer;
+      if (value === undefined) delete next[id];
+      else next[id] = value;
       return next;
     });
 
-  const updateDesserte = (id: number, changes: Partial<Omit<Desserte, "id">>) =>
-    setDessertes((current) => current.map((item) => (item.id === id ? { ...item, ...changes } : item)));
-  const updateMeasure = (id: number, key: MeasureKey, value: number | undefined) =>
-    setDessertes((current) =>
-      current.map((item) => (item.id === id ? { ...item, values: { ...item.values, [key]: value } } : item)),
-    );
-  const addDesserte = () =>
-    setDessertes((current) => [...current, newDesserte(Math.max(0, ...current.map((item) => item.id)) + 1)]);
-  const removeDesserte = (id: number) => setDessertes((current) => current.filter((item) => item.id !== id));
+  /* ---------- 00 · Catégorie ---------- */
+  const base = createBuilder("co1", answers);
+  const autoCategory = classification?.category ?? null;
+  base.choice("cat", "Classement", "Catégorie de l’établissement", [
+    {
+      value: "auto",
+      label: autoCategory ? `Reprise du classement : ${catLabel(autoCategory)} (type ${classification?.type})` : "Reprise du classement : non disponible pour ce type",
+    },
+    { value: "1", label: "1ʳᵉ catégorie (plus de 1 500 personnes)" },
+    { value: "2", label: "2ᵉ catégorie (701 à 1 500 personnes)" },
+    { value: "3", label: "3ᵉ catégorie (301 à 700 personnes)" },
+    { value: "4", label: "4ᵉ catégorie (300 personnes et moins, 1ᵉʳ groupe)" },
+    { value: "5", label: "5ᵉ catégorie (2ᵉ groupe)" },
+  ], { select: true });
+  const catAnswer = base.str("cat") ?? "auto";
+  const category: Category | null = catAnswer === "auto" ? autoCategory : (Number(catAnswer) as Category);
+  const effectifAuto = catAnswer === "auto" && autoCategory === 1 && classification ? classification.total : undefined;
+  const effectif = category === 1
+    ? effectifAuto ?? base.number("effectif", "CO 4", "Effectif total retenu pour le classement", "pers.", undefined, { hint: "En 1ʳᵉ catégorie, il fixe le nombre de façades accessibles." })
+    : undefined;
+  const applicable = category !== null && category !== 5;
 
-  /* ---------- CO 1 : mode de desserte exigé ---------- */
-
-  const co1Requirement = (() => {
-    if (height === undefined) return "Renseignez la hauteur du plancher bas du dernier niveau accessible au public pour déterminer le mode de desserte.";
-    if (distribution === "sectors") {
-      return high
-        ? "Plancher bas à plus de 8 m, distribution par secteurs : desserte dans les conditions de l’article CO 5. Les voies échelles peuvent être remplacées, nombre pour nombre, par des espaces libres permettant la mise en station d’une échelle aérienne."
-        : "Plancher bas à 8 m au plus : le § 3 b ne vise que les bâtiments de plus de 8 m. Par cohérence, on applique les conditions du a) : desserte par des espaces libres (CO 2 § 3) ou par des voies engins (CO 2 § 1).";
-    }
-    return high
-      ? "Plancher bas à plus de 8 m : les façades accessibles doivent être desservies par des voies échelles (CO 2 § 2)."
-      : "Plancher bas à 8 m au plus : desserte par des espaces libres (CO 2 § 3) ou par des voies engins (CO 2 § 1).";
-  })();
-
-  const distributionNote =
-    distribution === "traditional"
-      ? "Cloisonnement traditionnel conforme aux articles CO 24, CO 28, CO 52 et CO 53."
-      : distribution === "sectors"
-        ? "Secteurs conformes aux articles CO 5 et CO 24 (§ 2), avec les espaces libres et le cloisonnement complémentaires. Uniquement si les dispositions particulières du type d’établissement l’autorisent."
-        : "Compartiments conformes à l’article CO 25. Uniquement si les dispositions particulières du type d’établissement l’autorisent.";
-
-  const allowance = (kind: DesserteKind): { status: Status; detail: string } => {
-    if (kind === "passage") {
-      if (category !== 4) return { status: "nc", detail: "Le passage de 1,80 m est réservé aux établissements de 4ᵉ catégorie (CO 4 e)." };
-      if (groundFloorOnly === undefined) return { status: "todo", detail: "Indiquez si l’établissement est entièrement en rez-de-chaussée." };
-      return groundFloorOnly === "yes"
-        ? { status: "ok", detail: "4ᵉ catégorie en rez-de-chaussée : les sorties peuvent donner sur un passage (CO 4 e)." }
-        : { status: "nc", detail: "Le passage n’est admis que si l’établissement est en rez-de-chaussée (CO 4 e)." };
-    }
-    if (kind === "voie6" || kind === "impasse8") {
-      return category === 4
-        ? { status: "ok", detail: "Dérogation de l’article CO 4 e applicable à la 4ᵉ catégorie." }
-        : { status: "nc", detail: "Cette dérogation est réservée aux établissements de 4ᵉ catégorie (CO 4 e)." };
-    }
-    if (height === undefined) return { status: "todo", detail: "Renseignez la hauteur du plancher bas du dernier niveau accessible au public." };
-    if (!high) {
-      return { status: "ok", detail: "Plancher bas à 8 m au plus : desserte par voie engins, voie échelle ou espace libre admise (CO 1 § 3 a)." };
-    }
-    if (kind === "echelle") return { status: "ok", detail: "Plancher bas à plus de 8 m : la voie échelle est le mode de desserte exigé (CO 1 § 3)." };
-    if (kind === "espaceLibre") {
-      return distribution === "sectors"
-        ? { status: "ok", detail: "Distribution par secteurs : l’espace libre peut remplacer une voie échelle, nombre pour nombre (CO 5)." }
-        : { status: "nc", detail: "Plancher bas à plus de 8 m : voie échelle exigée. L’espace libre ne la remplace qu’en distribution par secteurs (CO 1 § 3 b et CO 5)." };
-    }
-    return { status: "nc", detail: "Plancher bas à plus de 8 m : une voie engins ne suffit pas, la façade doit être desservie par une voie échelle (CO 1 § 3 a)." };
-  };
-
-  /* ---------- CO 4 : nombre de façades et de voies exigé ---------- */
-
-  const co4 = (() => {
-    if (!applicable || category === null) return null;
-    if (category === 4) {
-      return {
-        facades: 1, v12: 0, v8: 0,
-        text: "Une façade accessible desservie, par dérogation à CO 2 (§ 1 et 2) : soit par une voie de 6 m avec une chaussée libre de stationnement de 4 m au moins, soit par une impasse de 8 m avec une chaussée libre de stationnement de 7 m au moins. Une voie engins classique convient aussi.",
-        extra: groundFloorOnly === "yes"
-          ? "Établissement en rez-de-chaussée : toutes les sorties peuvent aussi donner sur un passage de 1,80 m aboutissant à ses deux extrémités à des voies engins (distance à une extrémité < 50 m si le passage est couvert et non désenfumé, < 100 m s’il est désenfumé ou à l’air libre)."
-          : undefined,
-      };
-    }
-    if (category === 2 || category === 3) {
-      return { facades: 1, v12: 0, v8: 1, text: "Une façade accessible desservie par une voie de 8 m de large (CO 4 d)." };
-    }
-    if (effectif === undefined || effectif <= 1500) return { facades: 0, v12: 0, v8: 0, text: "Renseignez l’effectif de l’établissement : en 1ʳᵉ catégorie, le nombre de façades dépend de l’effectif." };
-    if (effectif <= 2500) {
-      return { facades: 2, v12: 0, v8: 2, text: "Effectif entre 1 500 et 2 500 personnes : deux façades accessibles, chacune desservie par une voie de 8 m de large (CO 4 c)." };
-    }
-    if (effectif <= 3500) {
-      if (upperRoomsOnFacades === "no") {
-        return { facades: 3, v12: 1, v8: 2, text: "Effectif entre 2 500 et 3 500 personnes, condition 2 non respectée : trois façades accessibles, desservies par une voie de 12 m et deux voies de 8 m (CO 4 b)." };
-      }
-      return {
-        facades: 2, v12: 1, v8: 1,
-        text: "Effectif entre 2 500 et 3 500 personnes : deux façades accessibles, desservies par une voie de 12 m et une voie de 8 m, si la condition 2 est respectée. Sinon, une troisième façade desservie par une voie de 8 m (CO 4 b).",
-      };
-    }
-    if (variant3500 === "four") {
-      return { facades: 4, v12: 2, v8: 2, text: "Plus de 3 500 personnes, solution à quatre façades : quatre façades accessibles réparties sur toute la périphérie, desservies par deux voies de 12 m et deux voies de 8 m (CO 4 a)." };
-    }
-    if (variant3500 === "three") {
-      return { facades: 3, v12: 2, v8: 1, text: "Plus de 3 500 personnes : trois façades judicieusement réparties, desservies par deux voies de 12 m et une voie de 8 m, avec les conditions 1 et 2 toujours réalisées (CO 4 a)." };
-    }
-    return { facades: 2, v12: 2, v8: 0, text: "Plus de 3 500 personnes : deux façades opposées desservies par deux voies de 12 m, avec les conditions 1 et 2 toujours réalisées (CO 4 a)." };
-  })();
-
-  /* ---------- Contrôles ---------- */
-
-  const checks = ((): Check[] => {
-    const list: Check[] = [];
-    if (!applicable) return list;
-
-    const measure = (
-      id: string, section: CoSectionId, article: string, label: string,
-      value: number | undefined, ok: (value: number) => boolean, expected: string, owner?: string,
-    ) => list.push({
-      id, section, article, label, owner,
-      status: value === undefined ? "todo" : ok(value) ? "ok" : "nc",
-      detail: value === undefined ? `Valeur à renseigner. Exigence : ${expected}.` : `Valeur prévue : ${fmt(value)}. Exigence : ${expected}.`,
+  /* ---------- CO 1 ---------- */
+  const co1 = createBuilder("co1", answers);
+  const height = co1.number("h", "CO 1 § 3", "Hauteur du plancher bas du dernier niveau accessible au public", "m", undefined, {
+    hint: "Mesurée depuis le sol accessible aux engins de secours. Seuil clé : 8 m.",
+  });
+  const distribution = co1.choice("dist", "CO 1 § 2", "Comment la distribution intérieure est-elle conçue ?", [
+    { value: "traditional", label: "Cloisonnement traditionnel" },
+    { value: "sectors", label: "Secteurs" },
+    { value: "compartments", label: "Compartiments" },
+  ], {
+    results: {
+      traditional: { status: "info", text: "Cloisonnement à vérifier avec les articles CO 24, CO 28, CO 52 et CO 53." },
+      sectors: { status: "info", text: "Secteurs à vérifier avec les articles CO 5 et CO 24 (§ 2)." },
+      compartments: { status: "info", text: "Compartiments à vérifier avec l’article CO 25." },
+    },
+  });
+  if (distribution === "sectors" || distribution === "compartments") {
+    co1.yesno("distAllowed", "CO 1 § 2", "Les dispositions particulières du type d’établissement autorisent-elles ce choix ?", {
+      nested: true, expect: "yes",
+      nc: "Non autorisé : la distribution doit être réalisée par cloisonnement traditionnel.",
     });
-    const ask = (id: string, section: CoSectionId, article: string, label: string, allowNa = false, owner?: string) =>
-      list.push({ id, section, article, label, owner, manual: true, allowNa, status: manual[id] ?? "todo" });
+  }
+  const high = height !== undefined && height > 8;
+  const sectorsHigh = distribution === "sectors" && high;
+  const co1Requirement =
+    height === undefined || !distribution
+      ? undefined
+      : high
+        ? distribution === "sectors"
+          ? "voies échelles, remplaçables nombre pour nombre par des espaces libres (CO 5)."
+          : "voies échelles (CO 2 § 2)."
+        : "voies engins (CO 2 § 1) ou espaces libres (CO 2 § 3).";
 
-    /* CO 1 */
-    if (distribution !== "traditional") {
-      ask("co1-distribution", "co1", "CO 1 § 2",
-        `Les dispositions particulières du type d’établissement autorisent la distribution par ${distribution === "sectors" ? "secteurs" : "compartiments"}.`);
+  /* ---------- CO 4 ---------- */
+  const co4 = createBuilder("co4", answers);
+  let groundFloor: "yes" | "no" | undefined;
+  let conditionsFail = false;
+  let solution: string | undefined;
+  if (applicable && category === 4) {
+    groundFloor = co4.yesno("rdc", "CO 4 e", "L’établissement est-il entièrement en rez-de-chaussée ?", {
+      infoYes: "Les sorties peuvent aussi donner sur un passage de 1,80 m relié à des voies engins à ses deux extrémités.",
+    });
+  }
+  if (applicable && category === 1 && effectif !== undefined && effectif > 3500) {
+    solution = co4.choice("solution", "CO 4 a", "Quelle solution le concepteur a-t-il retenue ?", [
+      { value: "two", label: "2 façades opposées" },
+      { value: "three", label: "3 façades réparties" },
+      { value: "four", label: "4 façades" },
+    ]);
+    if (solution === "two") {
+      co4.yesno("opposite", "CO 4 a", "Les deux façades accessibles sont-elles opposées ?", { nested: true, expect: "yes", nc: "Solution non valable : les deux façades doivent être opposées." });
     }
-    if (!dessertes.length) {
-      list.push({ id: "co1-none", section: "co1", article: "CO 1 § 3", label: "Aucune desserte de façade n’est renseignée.", status: "todo", detail: "Ajoutez au moins une desserte dans la partie CO 2." });
+    if (solution === "three") {
+      co4.yesno("spread", "CO 4 a", "Les trois façades sont-elles judicieusement réparties ?", { nested: true, expect: "yes", nc: "Solution non valable : les trois façades doivent être réparties autour du bâtiment." });
     }
-
-    /* CO 2 et CO 5 : chaque desserte */
-    dessertes.forEach((d) => {
-      const p = `d${d.id}`;
-      const v = d.values;
-      const allowed = allowance(d.kind);
-      list.push({
-        id: `${p}-allow`, owner: p,
-        section: d.kind === "voie6" || d.kind === "impasse8" || d.kind === "passage" ? "co4" : "co1",
-        article: d.kind === "voie6" || d.kind === "impasse8" || d.kind === "passage" ? "CO 4 e" : "CO 1 § 3",
-        label: `Mode de desserte admis pour « ${d.facade || "façade sans nom"} »`,
-        status: allowed.status,
-        detail: allowed.detail,
+    if (solution === "two" || solution === "three") {
+      const perimeter = co4.number("perimeter", "CO 4 a", "Périmètre du bâtiment", "m", undefined, { nested: true });
+      const length = co4.number("facadeLength", "CO 4 a", "Longueur cumulée des façades accessibles", "m", {
+        test: (value) => perimeter !== undefined && value > perimeter / 2,
+        expected: perimeter !== undefined ? `plus de ${fmt(perimeter / 2)} m (moitié du périmètre)` : "plus de la moitié du périmètre",
+        pending: perimeter === undefined,
+        failStatus: "info",
+        failText: "Condition 1 non remplie : quatre façades accessibles sont exigées.",
+      }, { nested: true });
+      const condition2 = co4.yesno("cond2", "CO 4 a", "Tous les locaux du public en étage sont-ils sur les façades accessibles, ou séparés d’elles seulement par de larges dégagements ?", {
+        nested: true, infoNo: "Condition 2 non remplie : quatre façades accessibles sont exigées.",
       });
-
-      if (isVoie(d.kind)) {
-        const widthMin =
-          d.kind === "engins" ? (d.shortSection ? 3 : 8)
-            : d.kind === "echelle" ? (d.impasse ? 10 : 8)
-              : d.kind === "voie6" ? 6 : 8;
-        const roadwayMin =
-          d.kind === "engins" ? (d.shortSection ? 3 : (v.width ?? 0) >= 12 ? 6 : 3)
-            : d.kind === "echelle" ? (d.impasse ? 7 : 4)
-              : d.kind === "voie6" ? 4 : 7;
-        const article =
-          d.kind === "engins" ? "CO 2 § 1" : d.kind === "echelle" ? "CO 2 § 2" : "CO 4 e";
-
-        measure(`${p}-width`, "co2", article, "Largeur de la voie", v.width, (x) => x >= widthMin,
-          d.kind === "engins" && d.shortSection ? "3 m minimum sur un tronçon de moins de 20 m" : `${fmt(widthMin)} m minimum`, p);
-        measure(`${p}-roadway`, "co2", article,
-          d.kind === "engins" ? "Largeur de la chaussée, bandes de stationnement exclues" : d.kind === "echelle" ? "Largeur libre de la chaussée" : "Largeur de la chaussée libre de stationnement",
-          v.roadway, (x) => x >= roadwayMin,
-          d.kind === "engins" && !d.shortSection ? `${fmt(roadwayMin)} m minimum (3 m pour une voie de 8 à 12 m, 6 m pour une voie de 12 m et plus)` : `${fmt(roadwayMin)} m minimum`, p);
-
-        if (d.kind === "echelle") {
-          measure(`${p}-length`, "co2", "CO 2 § 2", "Longueur de la section de voie échelle", v.length, (x) => x >= 10, "10 m minimum", p);
-          measure(`${p}-spacing`, "co2", "CO 2 § 2", "Distance maximale entre deux points d’accès (balcons, coursives…)", v.accessSpacing, (x) => x <= 20, "20 m maximum", p);
-          ask(`${p}-reach`, "co2", "CO 2 § 2", "La position de la voie par rapport à la façade permet aux échelles d’atteindre un point d’accès, d’où les sapeurs-pompiers atteignent toutes les baies de la façade.", false, p);
-          ask(`${p}-link`, "co2", "CO 2 § 2", "Si la section n’est pas sur la voie publique : elle est raccordée à une voie engins.", true, p);
-        }
-
-        ask(`${p}-load`, "co2", "CO 2 § 1", "Force portante calculée pour un véhicule de 160 kN, 90 kN au plus par essieu, essieux distants de 3,60 m au minimum.", false, p);
-        ask(`${p}-punch`, "co2", "CO 2 § 1", "Résistance au poinçonnement : 80 N/cm² sur une surface minimale de 0,20 m².", false, p);
-
-        if (!d.straight) {
-          measure(`${p}-radius`, "co2", "CO 2 § 1", "Rayon intérieur des virages", v.radius, (x) => x >= 11, "11 m minimum", p);
-          if (v.radius !== undefined && v.radius > 0 && v.radius < 50) {
-            const required = 15 / v.radius;
-            measure(`${p}-widening`, "co2", "CO 2 § 1", "Surlargeur dans le virage (rayon inférieur à 50 m)", v.widening, (x) => x >= required - 0.005,
-              `${fmt(required)} m minimum (S = 15 / R = 15 / ${fmt(v.radius)})`, p);
-          }
-        }
-        measure(`${p}-height`, "co2", "CO 2 § 1", "Hauteur libre", v.clearHeight, (x) => x >= 3.5, "3,50 m minimum", p);
-        if (d.kind === "echelle") {
-          measure(`${p}-slope`, "co2", "CO 2 § 2", "Pente de la section de voie échelle", v.slope, (x) => x <= 10, "10 % maximum", p);
-        } else {
-          measure(`${p}-slope`, "co2", "CO 2 § 1", "Pente de la voie", v.slope, (x) => x < 15, "inférieure à 15 %", p);
-        }
-        if ((d.kind === "voie6" || d.kind === "impasse8") && high) {
-          ask(`${p}-ladder`, "co1", "CO 1 § 3", "Plancher bas à plus de 8 m : la mise en station d’une échelle aérienne est possible au droit de la façade.", false, p);
-        }
-        ask(`${p}-sign`, "co2", "CO 2 § 4", "Panneau de signalisation visible en permanence, indiquant le tonnage limite autorisé.", false, p);
-      }
-
-      if (d.kind === "espaceLibre") {
-        if (v.exitsWidth === undefined) {
-          list.push({
-            id: `${p}-smallest`, owner: p, section: "co2", article: "CO 2 § 3",
-            label: "Plus petite dimension de l’espace libre", status: "todo",
-            detail: "Renseignez aussi la largeur totale des sorties donnant sur cet espace : l’exigence est la plus grande des deux valeurs entre 8 m et cette largeur.",
-          });
-        } else {
-          const need = Math.max(8, v.exitsWidth);
-          measure(`${p}-smallest`, "co2", "CO 2 § 3", "Plus petite dimension de l’espace libre", v.smallest, (x) => x >= need,
-            `${fmt(need)} m minimum (au moins la largeur totale des sorties sur cet espace, et jamais moins de 8 m)`, p);
-        }
-        ask(`${p}-obstacle`, "co2", "CO 2 § 3", "Aucun obstacle susceptible de s’opposer à l’écoulement régulier du public.", false, p);
-        ask(`${p}-equipment`, "co2", "CO 2 § 3", "L’espace permet l’accès et la mise en œuvre facile du matériel de sauvetage et de lutte contre le feu.", false, p);
-        measure(`${p}-road`, "co2", "CO 2 § 3", "Distance entre les issues sur cet espace et une voie engins", v.distanceToRoad, (x) => x < 60, "moins de 60 m", p);
-        if (height === undefined) {
-          list.push({ id: `${p}-access`, owner: p, section: "co2", article: "CO 2 § 3", label: "Largeur minimale de l’accès à l’espace libre", status: "todo", detail: "Renseignez d’abord la hauteur : 1,80 m si plancher bas ≤ 8 m, 3 m au-delà." });
-        } else {
-          measure(`${p}-access`, "co2", "CO 2 § 3", "Largeur minimale de l’accès à l’espace libre", v.accessWidth, (x) => x >= (high ? 3 : 1.8),
-            high ? "3 m minimum (plancher bas à plus de 8 m)" : "1,80 m minimum (plancher bas à 8 m au plus)", p);
-        }
-        if (sectorsHigh) {
-          ask(`${p}-co5-reach`, "co5", "CO 5", "L’espace libre permet la mise en station d’une échelle aérienne sur un ou plusieurs emplacements, pour atteindre à chaque niveau une baie accessible par secteur.", false, p);
-          ask(`${p}-co5-baie`, "co5", "CO 5", "Cette baie ouvre sur un dégagement ou sur un local accessible au public.", false, p);
-        }
-      }
-
-      if (d.kind === "passage") {
-        measure(`${p}-width`, "co4", "CO 4 e", "Largeur du passage", v.width, (x) => x >= 1.8, "1,80 m minimum", p);
-        ask(`${p}-ends`, "co4", "CO 4 e", "Le passage aboutit, à ses deux extrémités, à des voies utilisables par les engins de secours.", false, p);
-        const limit = d.passageMode === "covered" ? 50 : 100;
-        measure(`${p}-distance`, "co4", "CO 4 e", "Distance de tout point de l’établissement à l’une des extrémités du passage", v.passageDistance, (x) => x < limit,
-          d.passageMode === "covered" ? "moins de 50 m (passage couvert et non désenfumé)" : "moins de 100 m (passage désenfumé ou à l’air libre)", p);
-      }
+      conditionsFail = (perimeter !== undefined && length !== undefined && length <= perimeter / 2) || condition2 === "no";
+    }
+  }
+  let condition2Between: string | undefined;
+  if (applicable && category === 1 && effectif !== undefined && effectif > 2500 && effectif <= 3500) {
+    condition2Between = co4.yesno("cond2b", "CO 4 b", "Tous les locaux du public en étage sont-ils sur les façades accessibles, ou séparés d’elles seulement par de larges dégagements ?", {
+      infoNo: "Condition non remplie : une troisième façade accessible, desservie par une voie de 8 m, est exigée.",
     });
+  }
 
-    /* CO 3 */
-    ask("co3-exit", "co3", "CO 3 § 2", "Chaque façade accessible comporte au moins une sortie normale au niveau d’accès du bâtiment.");
-    ask("co3-levels", "co3", "CO 3 § 2", "Des baies accessibles sont prévues à chacun des niveaux recevant du public.");
-    measure("co3-baie-h", "co3", "CO 3 § 3", "Hauteur de la plus petite baie accessible", baieHeight, (x) => x >= 1.3, "1,30 m minimum");
-    measure("co3-baie-w", "co3", "CO 3 § 3", "Largeur de la plus petite baie accessible", baieWidth, (x) => x >= 0.9, "0,90 m minimum");
-    if (blindFacades === undefined) {
-      list.push({ id: "co3-blind", section: "co3", article: "CO 3 § 3", label: "Présence de façades aveugles ou à châssis fixes parmi les façades accessibles", status: "todo", detail: "Répondez à la question de la partie CO 3." });
-    }
-    if (blindFacades === "yes") {
-      measure("co3-blind-h", "co3", "CO 3 § 3", "Façade aveugle ou à châssis fixes : hauteur des baies accessibles", blindBaieHeight, (x) => x >= 1.8, "1,80 m minimum");
-      measure("co3-blind-w", "co3", "CO 3 § 3", "Façade aveugle ou à châssis fixes : largeur des baies accessibles", blindBaieWidth, (x) => x >= 0.9, "0,90 m minimum");
-      measure("co3-blind-min", "co3", "CO 3 § 3", "Plus petite distance entre deux baies successives d’un même niveau", blindSpacingMin, (x) => x >= 10, "10 m minimum (distance comprise entre 10 et 20 m)");
-      measure("co3-blind-max", "co3", "CO 3 § 3", "Plus grande distance entre deux baies successives d’un même niveau", blindSpacingMax, (x) => x <= 20, "20 m maximum (distance comprise entre 10 et 20 m)");
-      measure("co3-blind-v", "co3", "CO 3 § 3", "Distance en projection horizontale entre les baies d’un niveau et celles des niveaux juste au-dessus et au-dessous", blindVerticalOffset, (x) => x >= 4, "4 m minimum");
-      ask("co3-blind-open", "co3", "CO 3 § 3", "Les panneaux d’obturation ou châssis peuvent s’ouvrir et restent toujours accessibles de l’extérieur et de l’intérieur.");
-      ask("co3-blind-visible", "co3", "CO 3 § 3", "Les panneaux ou châssis sont aisément repérables de l’extérieur par les services de secours.");
-    }
-
-    /* CO 4 */
-    if (co4) {
-      const allowedItems = dessertes.filter((d) => allowance(d.kind).status === "ok");
-      const facades = new Set(allowedItems.map((d) => d.facade.trim().toLowerCase() || `#${d.id}`));
-      if (category === 4) {
-        list.push({
-          id: "co4-count", section: "co4", article: "CO 4 e",
-          label: "Au moins une façade accessible desservie par un mode admis",
-          status: facades.size >= 1 ? "ok" : dessertes.length ? "nc" : "todo",
-          detail: `${facades.size} façade(s) desservie(s) par un mode admis, pour 1 exigée.`,
-        });
-      } else if (co4.facades > 0) {
-        const voies = dessertes.filter((d) => (d.kind === "engins" || d.kind === "echelle") && d.values.width !== undefined);
-        const n12 = voies.filter((d) => (d.values.width ?? 0) >= 12).length;
-        const n8 = voies.filter((d) => (d.values.width ?? 0) >= 8).length;
-        const article = category === 1 ? "CO 4 a à c" : "CO 4 d";
-        list.push({
-          id: "co4-facades", section: "co4", article,
-          label: "Nombre de façades accessibles desservies",
-          status: facades.size >= co4.facades ? "ok" : dessertes.length ? "nc" : "todo",
-          detail: `${facades.size} façade(s) desservie(s) par un mode admis, pour ${co4.facades} exigée(s). Chaque façade est comptée une fois, d’après son nom.`,
-        });
-        if (co4.v12 > 0) {
-          list.push({
-            id: "co4-v12", section: "co4", article,
-            label: "Voies de 12 m de large",
-            status: n12 >= co4.v12 ? "ok" : voies.length ? "nc" : "todo",
-            detail: `${n12} voie(s) d’au moins 12 m prévue(s), pour ${co4.v12} exigée(s).`,
-          });
-        }
-        const needAtLeast8 = co4.v12 + co4.v8;
-        list.push({
-          id: "co4-v8", section: "co4", article,
-          label: co4.v12 > 0 ? "Nombre total de voies d’au moins 8 m (voies de 12 m comprises)" : "Voies de 8 m de large",
-          status: n8 >= needAtLeast8 ? "ok" : voies.length ? "nc" : "todo",
-          detail: `${n8} voie(s) d’au moins 8 m prévue(s), pour ${needAtLeast8} exigée(s).`,
-        });
-
-        if (category === 1 && effectif !== undefined && effectif > 3500 && variant3500 !== "four") {
-          if (perimeter === undefined || accessibleLength === undefined) {
-            list.push({ id: "co4-c1", section: "co4", article: "CO 4 a", label: "Condition 1 : longueur des façades accessibles supérieure à la moitié du périmètre", status: "todo", detail: "Renseignez le périmètre du bâtiment et la longueur cumulée des façades accessibles." });
-          } else {
-            list.push({
-              id: "co4-c1", section: "co4", article: "CO 4 a",
-              label: "Condition 1 : longueur des façades accessibles supérieure à la moitié du périmètre",
-              status: accessibleLength > perimeter / 2 ? "ok" : "nc",
-              detail: `${fmt(accessibleLength)} m de façades accessibles pour un demi-périmètre de ${fmt(perimeter / 2)} m.${accessibleLength > perimeter / 2 ? "" : " Si la condition ne peut pas être respectée : quatre façades accessibles, deux voies de 12 m et deux voies de 8 m."}`,
-            });
-          }
-        }
-        if (category === 1 && effectif !== undefined && effectif > 2500 && !(effectif > 3500 && variant3500 === "four")) {
-          list.push({
-            id: "co4-c2", section: "co4", article: effectif > 3500 ? "CO 4 a" : "CO 4 b",
-            label: "Condition 2 : tous les locaux recevant du public en étage sont sur les façades accessibles, ou n’en sont séparés que par de larges dégagements ou zones de circulation",
-            status: upperRoomsOnFacades === undefined ? "todo" : upperRoomsOnFacades === "yes" ? "ok" : effectif > 3500 ? "nc" : "ok",
-            detail: upperRoomsOnFacades === undefined
-              ? "Répondez à la question de la partie CO 4."
-              : upperRoomsOnFacades === "yes"
-                ? "Condition respectée."
-                : effectif > 3500
-                  ? "Condition non respectée : quatre façades accessibles réparties sur toute la périphérie, deux voies de 12 m et deux voies de 8 m."
-                  : "Condition non respectée : l’exigence passe automatiquement à trois façades (troisième façade desservie par une voie de 8 m).",
-          });
-        }
-        if (category === 1 && effectif !== undefined && effectif > 3500) {
-          if (variant3500 === "twoOpposite") ask("co4-opposite", "co4", "CO 4 a", "Les deux façades accessibles sont opposées.");
-          if (variant3500 === "three") ask("co4-spread", "co4", "CO 4 a", "Les trois façades accessibles sont judicieusement réparties.");
-          if (variant3500 === "four") ask("co4-four", "co4", "CO 4 a", "Les quatre façades accessibles sont réparties sur toute la périphérie du bâtiment.");
-        }
-      }
-    }
-
-    return list;
+  /** Largeur de voie exigée pour chaque façade (null : dérogation de la 4ᵉ catégorie). */
+  const facadeWidths: Array<12 | 8 | null> = (() => {
+    if (!applicable) return [];
+    if (category === 4) return [null];
+    if (category === 2 || category === 3) return [8];
+    if (effectif === undefined || effectif <= 1500) return [];
+    if (effectif <= 2500) return [8, 8];
+    if (effectif <= 3500) return condition2Between === "no" ? [12, 8, 8] : [12, 8];
+    if (solution === "four" || conditionsFail) return [12, 12, 8, 8];
+    if (solution === "three") return [12, 12, 8];
+    return [12, 12];
   })();
 
-  const counts = {
-    ok: checks.filter((c) => c.status === "ok").length,
-    nc: checks.filter((c) => c.status === "nc").length,
-    todo: checks.filter((c) => c.status === "todo").length,
-  };
+  const co4Requirement = (() => {
+    if (!applicable) return undefined;
+    if (category === 4) return "1 façade accessible. Par dérogation à CO 2, elle peut être desservie par une voie de 6 m (chaussée libre de 4 m) ou une impasse de 8 m (chaussée libre de 7 m).";
+    if (!facadeWidths.length) return "renseignez l’effectif : en 1ʳᵉ catégorie, il fixe le nombre de façades accessibles.";
+    const n12 = facadeWidths.filter((w) => w === 12).length;
+    const n8 = facadeWidths.filter((w) => w === 8).length;
+    const voies = [n12 ? `${n12} voie${n12 > 1 ? "s" : ""} de 12 m` : "", n8 ? `${n8} voie${n8 > 1 ? "s" : ""} de 8 m` : ""].filter(Boolean).join(" et ");
+    const n = facadeWidths.length;
+    return `${n} façade${n > 1 ? "s" : ""} accessible${n > 1 ? "s" : ""}, desservie${n > 1 ? "s" : ""} par ${voies}.`;
+  })();
+
+  /* ---------- CO 2 (et CO 5) : une série de questions par façade ---------- */
+  const facades = facadeWidths.map((requiredWidth, index) => {
+    const f = createBuilder("co2", answers);
+    const p = `f${index + 1}.`;
+    let mode: string | undefined;
+
+    if (height !== undefined && distribution) {
+      const options: Option[] = [];
+      if (!high) {
+        options.push({ value: "engins", label: "Voie engins" }, { value: "espaceLibre", label: "Espace libre" });
+      } else {
+        options.push({ value: "echelle", label: "Voie échelle" });
+        if (distribution === "sectors") options.push({ value: "espaceLibre", label: "Espace libre (CO 5)" });
+      }
+      if (category === 4) {
+        options.push({ value: "voie6", label: "Voie de 6 m" }, { value: "impasse8", label: "Impasse de 8 m" });
+        if (groundFloor === "yes" && !high) options.push({ value: "passage", label: "Passage de 1,80 m" });
+      }
+
+      if (options.length === 1) {
+        const ladder = f.yesno(`${p}ladder`, "CO 1 § 3", "Cette façade est-elle desservie par une voie échelle ?", {
+          expect: "yes",
+          nc: "Plancher bas à plus de 8 m : la façade doit être desservie par une voie échelle.",
+          hint: "Au-dessus de 8 m, c’est le seul mode de desserte admis.",
+        });
+        mode = ladder === "yes" ? "echelle" : undefined;
+      } else {
+        mode = f.choice(`${p}mode`, "CO 1 § 3", "Comment cette façade est-elle desservie ?", [...options, { value: "none", label: "Non desservie" }], {
+          hint: "Seuls les modes admis pour ce bâtiment sont proposés.",
+          results: { none: { status: "nc", text: "Façade accessible exigée mais non desservie." } },
+        });
+        if (mode === "none") mode = undefined;
+      }
+    }
+
+    /* Voie engins et voies dérogatoires de la 4ᵉ catégorie */
+    if (mode === "engins" || mode === "voie6" || mode === "impasse8") {
+      const isEngins = mode === "engins";
+      const article = isEngins ? "CO 2 § 1" : "CO 4 e";
+      const widthReq = mode === "voie6" ? 6 : mode === "impasse8" ? 8 : requiredWidth ?? 8;
+      const width = f.num(`${p}width`);
+      const narrow = isEngins && width !== undefined && width < widthReq;
+      const shortSection = narrow && f.str(`${p}short`) === "yes";
+      f.number(`${p}width`, isEngins && requiredWidth ? "CO 2 § 1 · CO 4" : article, "Largeur de la voie", "m", shortSection
+        ? { test: (v) => v >= 3, expected: "3 m minimum sur un tronçon de moins de 20 m" }
+        : { test: (v) => v >= widthReq, expected: `${fmt(widthReq)} m minimum` });
+      if (narrow) {
+        f.yesno(`${p}short`, "CO 2 § 1", "Ce rétrécissement fait-il moins de 20 m de long ?", {
+          nested: true, hint: "Sur moins de 20 m, la voie peut être réduite à 3 m (accotements supprimés).",
+        });
+      }
+      const roadwayMin = isEngins ? (shortSection ? 3 : widthReq >= 12 ? 6 : 3) : mode === "voie6" ? 4 : 7;
+      f.number(`${p}roadway`, article, isEngins ? "Largeur de la chaussée, bandes de stationnement exclues" : "Largeur de la chaussée libre de stationnement", "m",
+        { test: (v) => v >= roadwayMin, expected: `${fmt(roadwayMin)} m minimum` });
+      f.yesno(`${p}structure`, "CO 2 § 1", "La voie supporte-t-elle un engin de 160 kN et 80 N/cm² au poinçonnement ?", {
+        expect: "yes", nc: "Force portante ou résistance au poinçonnement non justifiée.",
+        hint: "90 kN au plus par essieu, essieux distants de 3,60 m ; poinçonnement sur 0,20 m². À demander au bureau d’études VRD.",
+      });
+      if (f.yesno(`${p}bends`, "CO 2 § 1", "La voie comporte-t-elle des virages ?") === "yes") {
+        const radius = f.number(`${p}radius`, "CO 2 § 1", "Rayon intérieur du virage le plus serré", "m", { test: (v) => v >= 11, expected: "11 m minimum" }, { nested: true });
+        if (radius !== undefined && radius > 0 && radius < 50) {
+          const required = 15 / radius;
+          f.number(`${p}widening`, "CO 2 § 1", "Surlargeur prévue dans ce virage", "m",
+            { test: (v) => v >= required - 0.005, expected: `${fmt(required)} m (S = 15 / R)` },
+            { nested: true, hint: "Exigée quand le rayon intérieur est inférieur à 50 m." });
+        }
+      }
+      if (f.yesno(`${p}under`, "CO 2 § 1", "Les engins passent-ils sous un ouvrage (porche, passerelle, auvent…) ?") === "yes") {
+        f.number(`${p}clearHeight`, "CO 2 § 1", "Hauteur libre sous l’ouvrage", "m", { test: (v) => v >= 3.5, expected: "3,50 m minimum" }, { nested: true });
+      }
+      f.number(`${p}slope`, "CO 2 § 1", "Pente maximale de la voie", "%", { test: (v) => v < 15, expected: "moins de 15 %" });
+      if (!isEngins && high) {
+        f.yesno(`${p}station`, "CO 1 § 3", "Une échelle aérienne peut-elle être mise en station au droit de la façade ?", { expect: "yes", nc: "Plancher bas à plus de 8 m : la mise en station d’une échelle aérienne est nécessaire." });
+      }
+      f.yesno(`${p}sign`, "CO 2 § 4", "Un panneau indique-t-il en permanence le tonnage limite autorisé ?", { expect: "yes", nc: "Panneau de signalisation du tonnage à prévoir." });
+    }
+
+    /* Voie échelle */
+    if (mode === "echelle") {
+      const impasse = f.yesno(`${p}impasse`, "CO 2 § 2", "La section de voie échelle est-elle en impasse ?");
+      const widthMin = Math.max(impasse === "yes" ? 10 : 8, requiredWidth ?? 8);
+      f.number(`${p}width`, requiredWidth ? "CO 2 § 2 · CO 4" : "CO 2 § 2", "Largeur de la voie", "m", { test: (v) => v >= widthMin, expected: `${fmt(widthMin)} m minimum` });
+      const roadwayMin = impasse === "yes" ? 7 : 4;
+      f.number(`${p}roadway`, "CO 2 § 2", impasse === "yes" ? "Largeur de la chaussée libre de stationnement" : "Largeur libre de la chaussée", "m", { test: (v) => v >= roadwayMin, expected: `${roadwayMin} m minimum` });
+      f.number(`${p}length`, "CO 2 § 2", "Longueur de la section", "m", { test: (v) => v >= 10, expected: "10 m minimum" });
+      f.number(`${p}slope`, "CO 2 § 2", "Pente maximale de la section", "%", { test: (v) => v <= 10, expected: "10 % maximum" });
+      f.number(`${p}spacing`, "CO 2 § 2", "Plus grande distance entre deux points d’accès voisins", "m", { test: (v) => v <= 20, expected: "20 m maximum" }, {
+        hint: "Points d’accès : balcons, coursives… d’où les pompiers atteignent les baies.",
+      });
+      f.yesno(`${p}reach`, "CO 2 § 2", "Depuis la voie, les échelles atteignent-elles un point d’accès à chaque niveau ?", { expect: "yes", nc: "La position de la voie ne permet pas d’atteindre toutes les baies de la façade." });
+      if (f.yesno(`${p}public`, "CO 2 § 2", "La section est-elle située sur la voie publique ?") === "no") {
+        f.yesno(`${p}link`, "CO 2 § 2", "Est-elle raccordée à une voie engins ?", { nested: true, expect: "yes", nc: "Une section hors voie publique doit être raccordée à une voie engins." });
+      }
+      f.yesno(`${p}structure`, "CO 2 § 1", "La voie supporte-t-elle un engin de 160 kN et 80 N/cm² au poinçonnement ?", {
+        expect: "yes", nc: "Force portante ou résistance au poinçonnement non justifiée.",
+        hint: "90 kN au plus par essieu, essieux distants de 3,60 m ; poinçonnement sur 0,20 m².",
+      });
+      f.yesno(`${p}sign`, "CO 2 § 4", "Un panneau indique-t-il en permanence le tonnage limite autorisé ?", { expect: "yes", nc: "Panneau de signalisation du tonnage à prévoir." });
+    }
+
+    /* Espace libre */
+    if (mode === "espaceLibre") {
+      if (requiredWidth) {
+        f.number(`${p}roadWidth`, "CO 4", "Largeur de la voie engins qui dessert cet espace libre", "m",
+          { test: (v) => v >= requiredWidth, expected: `${requiredWidth} m minimum` });
+      }
+      f.number(`${p}distance`, "CO 2 § 3", "Distance entre les issues sur cet espace et la voie engins", "m", { test: (v) => v < 60, expected: "moins de 60 m" });
+      const exits = f.number(`${p}exits`, "CO 2 § 3", "Largeur totale des sorties donnant sur l’espace", "m");
+      const need = Math.max(8, exits ?? 0);
+      f.number(`${p}smallest`, "CO 2 § 3", "Plus petite dimension de l’espace libre", "m", {
+        test: (v) => v >= need,
+        expected: exits !== undefined ? `${fmt(need)} m minimum` : "8 m minimum et au moins la largeur totale des sorties",
+        pending: exits === undefined,
+      });
+      f.number(`${p}access`, "CO 2 § 3", "Largeur de l’accès à l’espace depuis la voie engins", "m",
+        { test: (v) => v >= (high ? 3 : 1.8), expected: high ? "3 m minimum (plancher bas > 8 m)" : "1,80 m minimum" });
+      f.yesno(`${p}clear`, "CO 2 § 3", "L’espace est-il libre de tout obstacle, pour l’écoulement du public et le matériel des secours ?", { expect: "yes", nc: "L’espace libre doit rester dégagé." });
+      if (sectorsHigh) {
+        if (f.yesno(`${p}co5Station`, "CO 5", "Une échelle aérienne peut-elle s’y mettre en station pour atteindre, à chaque niveau, une baie de chaque secteur ?", {
+          section: "co5", expect: "yes", nc: "L’espace libre ne peut pas remplacer la voie échelle.",
+        }) === "yes") {
+          f.yesno(`${p}co5Baie`, "CO 5", "Ces baies ouvrent-elles sur un dégagement ou un local accessible au public ?", {
+            section: "co5", nested: true, expect: "yes", nc: "La baie doit ouvrir sur un dégagement ou un local accessible au public.",
+          });
+        }
+      }
+    }
+
+    /* Passage de la 4ᵉ catégorie en rez-de-chaussée */
+    if (mode === "passage") {
+      f.number(`${p}width`, "CO 4 e", "Largeur du passage", "m", { test: (v) => v >= 1.8, expected: "1,80 m minimum" });
+      f.yesno(`${p}ends`, "CO 4 e", "Le passage aboutit-il à ses deux extrémités sur des voies engins ?", { expect: "yes", nc: "Les deux extrémités doivent donner sur des voies utilisables par les engins." });
+      const covered = f.yesno(`${p}covered`, "CO 4 e", "Le passage est-il couvert et non désenfumé ?");
+      if (covered) {
+        const limit = covered === "yes" ? 50 : 100;
+        f.number(`${p}passageDistance`, "CO 4 e", "Distance de tout point de l’établissement à une extrémité du passage", "m",
+          { test: (v) => v < limit, expected: `moins de ${limit} m` }, { nested: true });
+      }
+    }
+
+    return {
+      title: `Façade ${index + 1}`,
+      requirement: requiredWidth ? `voie de ${requiredWidth} m exigée` : "dérogation 4ᵉ catégorie possible",
+      questions: f.questions,
+    };
+  });
+
+  /* ---------- CO 3 ---------- */
+  const co3 = createBuilder("co3", answers);
+  co3.yesno("exit", "CO 3 § 2", "Chaque façade accessible a-t-elle une sortie normale au niveau d’accès ?", { expect: "yes", nc: "Une sortie normale est exigée au niveau d’accès de chaque façade accessible." });
+  if (co3.yesno("baies", "CO 3 § 2", "Y a-t-il des baies accessibles à chaque niveau recevant du public ?", { expect: "yes", nc: "Chaque niveau recevant du public doit avoir des baies accessibles." }) === "yes") {
+    co3.number("baieH", "CO 3 § 3", "Hauteur de la plus petite baie accessible", "m", { test: (v) => v >= 1.3, expected: "1,30 m minimum" }, { nested: true });
+    co3.number("baieW", "CO 3 § 3", "Largeur de la plus petite baie accessible", "m", { test: (v) => v >= 0.9, expected: "0,90 m minimum" }, { nested: true });
+  }
+  if (co3.yesno("blind", "CO 3 § 3", "Une des façades accessibles est-elle aveugle ou à châssis fixes ?") === "yes") {
+    co3.number("blindH", "CO 3 § 3", "Hauteur des baies accessibles créées", "m", { test: (v) => v >= 1.8, expected: "1,80 m minimum" }, { nested: true });
+    co3.number("blindW", "CO 3 § 3", "Largeur des baies accessibles créées", "m", { test: (v) => v >= 0.9, expected: "0,90 m minimum" }, { nested: true });
+    co3.number("blindMin", "CO 3 § 3", "Plus petit écart entre deux baies d’un même niveau", "m", { test: (v) => v >= 10, expected: "10 m minimum" }, { nested: true });
+    co3.number("blindMax", "CO 3 § 3", "Plus grand écart entre deux baies d’un même niveau", "m", { test: (v) => v <= 20, expected: "20 m maximum" }, { nested: true });
+    co3.number("blindOffset", "CO 3 § 3", "Décalage horizontal avec les baies des niveaux voisins", "m", { test: (v) => v >= 4, expected: "4 m minimum" }, { nested: true });
+    co3.yesno("blindOpen", "CO 3 § 3", "Les panneaux s’ouvrent-ils des deux côtés et sont-ils repérables de l’extérieur ?", { nested: true, expect: "yes", nc: "Panneaux d’obturation à rendre ouvrants et repérables par les secours." });
+  }
+
+  /* ---------- Synthèse ---------- */
+  const all: Question[] = [
+    ...base.questions,
+    ...(applicable ? [...co1.questions, ...co4.questions, ...facades.flatMap((facade) => facade.questions), ...co3.questions] : []),
+  ];
+  const nonConformities = all.filter((q) => q.result?.status === "nc");
+  const conformCount = all.filter((q) => q.result?.status === "ok").length;
+  const remaining = all.filter((q) => answers[q.id] === undefined && q.kind !== "select").length;
+
   const issuesBySection: Record<CoSectionId, number> = { co1: 0, co2: 0, co3: 0, co4: 0, co5: 0 };
-  checks.forEach((check) => { if (check.status === "nc") issuesBySection[check.section] += 1; });
+  nonConformities.forEach((q) => { issuesBySection[q.section] += 1; });
   const issuesKey = JSON.stringify(issuesBySection);
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
 
-  const sectionChecks = (section: CoSectionId) => checks.filter((check) => check.section === section && !check.owner);
-  const ownerChecks = (owner: string) => checks.filter((check) => check.owner === owner);
-  const nonConformities = checks.filter((check) => check.status === "nc");
-
-  const autoLabel = classification?.category
-    ? `Reprendre le classement : ${catLabel(classification.category)} (type ${classification.type})`
-    : "Reprendre le classement (non disponible pour ce type)";
+  const facadeOf = (id: string) => {
+    const match = /^f(\d+)\./.exec(id);
+    return match ? `Façade ${match[1]}` : "";
+  };
+  const co5Questions = facades.flatMap((facade) => facade.questions.filter((q) => q.section === "co5"));
 
   /* ------------------------------------------------------------------ */
   /*  Rendu                                                              */
@@ -590,332 +555,90 @@ export function ErpConstruction({
       <header className="erp-builder-heading">
         <span>Dispositions constructives · 1ᵉʳ groupe</span>
         <h1>Desserte et façades</h1>
-        <p>Articles CO 1 à CO 5 du règlement de sécurité ERP. Renseignez les données du projet : les exigences et les contrôles se mettent à jour automatiquement.</p>
+        <p>Articles CO 1 à CO 5. Répondez dans l’ordre : les questions suivantes s’adaptent à vos réponses.</p>
       </header>
 
       <div className="erp-builder-layout">
         <div className="erp-builder-form">
-          {/* ---------------- Données d’entrée ---------------- */}
-          <section className="erp-question-card co-anchor" id="co-donnees">
-            <span className="erp-step">00</span>
-            <div className="erp-type-title">
-              <small>Données d’entrée</small>
-              <h2>Caractéristiques du bâtiment</h2>
-              <p>Ces trois données suffisent à trouver les règles qui s’appliquent.</p>
-            </div>
-            <div className="erp-fields-grid">
-              <label className="erp-mode-select">
-                <span>Catégorie de l’établissement</span>
-                <select value={categoryMode} onChange={(event) => setCategoryMode(event.target.value as CategoryMode)}>
-                  <option value="auto">{autoLabel}</option>
-                  <option value="1">1ʳᵉ catégorie (plus de 1 500 personnes)</option>
-                  <option value="2">2ᵉ catégorie (701 à 1 500 personnes)</option>
-                  <option value="3">3ᵉ catégorie (301 à 700 personnes)</option>
-                  <option value="4">4ᵉ catégorie (300 personnes et moins, au-dessus du seuil du 1ᵉʳ groupe)</option>
-                  <option value="5">5ᵉ catégorie (2ᵉ groupe)</option>
-                </select>
-              </label>
-
-              {category === 1 && (
-                effectifFromClassement !== undefined ? (
-                  <p className="co-inline-info">Effectif repris du classement : <b>{fmt(effectifFromClassement)} personnes</b>. Il sert à appliquer les cas a), b) ou c) de l’article CO 4.</p>
-                ) : (
-                  <MeasureField label="Effectif total retenu pour le classement" value={manualEffectif} onChange={setManualEffectif} unit="personnes" hint="En 1ʳᵉ catégorie, le nombre de façades accessibles dépend de l’effectif (CO 4 a, b et c)." />
-                )
-              )}
-
-              <MeasureField
-                label="Hauteur du plancher bas du dernier niveau accessible au public"
-                value={height}
-                onChange={setHeight}
-                unit="m"
-                hint="Mesurée par rapport au sol accessible aux engins de secours. Seuil clé : 8 m."
-              />
-
-              <label className="erp-mode-select">
-                <span>Conception de la distribution intérieure (CO 1 § 2)</span>
-                <select value={distribution} onChange={(event) => setDistribution(event.target.value as Distribution)}>
-                  <option value="traditional">Cloisonnement traditionnel</option>
-                  <option value="sectors">Secteurs</option>
-                  <option value="compartments">Compartiments</option>
-                </select>
-              </label>
-
-              {category === 4 && (
-                <YesNoRow label="L’établissement est-il entièrement en rez-de-chaussée ?" value={groundFloorOnly} onChange={setGroundFloorOnly} />
-              )}
-            </div>
-          </section>
-
-          {category === null && (
-            <div className="co-banner warning">
-              <strong>Catégorie à préciser</strong>
-              <p>Le classement automatique n’est disponible que pour les types J et L. Choisissez la catégorie ci-dessus pour lancer l’analyse.</p>
-            </div>
-          )}
-          {category === 5 && (
-            <div className="co-banner">
-              <strong>Articles CO non applicables</strong>
-              <p>Les articles CO visent les établissements du 1ᵉʳ groupe (1ʳᵉ à 4ᵉ catégorie). Un établissement de 5ᵉ catégorie relève des dispositions des petits établissements (articles PE).</p>
-            </div>
-          )}
+          <Card id="co-classement" step="00" kicker="Établissement" title="Catégorie">
+            <QuestionList questions={base.questions} answers={answers} onAnswer={onAnswer} />
+            {effectifAuto !== undefined && <p className="co-line">Effectif repris du classement : <b>{fmt(effectifAuto)} personnes</b></p>}
+            {category === null && <p className="co-line warning">Le classement automatique existe pour les types J et L. Pour les autres types, choisissez la catégorie.</p>}
+            {category === 5 && <p className="co-line">5ᵉ catégorie : les articles CO ne s’appliquent pas. L’établissement relève des articles PE (petits établissements).</p>}
+          </Card>
 
           {applicable && (
             <>
-              {/* ---------------- CO 1 ---------------- */}
-              <section className="erp-question-card co-anchor" id="co-1">
-                <span className="erp-step">CO 1</span>
-                <div className="erp-type-title">
-                  <small>Arrêté du 24 septembre 2009</small>
-                  <h2>Conception et desserte</h2>
-                  <p>Le bâtiment doit permettre l’évacuation rapide du public, l’intervention des secours et la limitation de la propagation du feu.</p>
-                </div>
-                <Learn>Plus le dernier niveau ouvert au public est haut, plus les pompiers ont besoin de leur grande échelle. Au-delà de 8 m, il faut donc une voie où le camion échelle peut se mettre en station.</Learn>
-                <Requirement title="Mode de desserte exigé (CO 1 § 3)">{co1Requirement}</Requirement>
-                <Requirement title={`Distribution intérieure : ${DISTRIBUTION_LABELS[distribution]} (CO 1 § 2)`}>
-                  {distributionNote} Il faut aussi tenir compte, si nécessaire, des articles CO 57 et CO 59.
-                </Requirement>
-                <CheckList checks={sectionChecks("co1")} onManual={answerManual} />
-              </section>
+              <Card id="co-1" step="CO 1" kicker="Arrêté du 24 septembre 2009" title="Conception et desserte">
+                <QuestionList questions={co1.questions} answers={answers} onAnswer={onAnswer} />
+                {co1Requirement && <p className="co-line strong">Desserte exigée : <b>{co1Requirement}</b></p>}
+              </Card>
 
-              {/* ---------------- CO 2 ---------------- */}
-              <section className="erp-question-card co-anchor" id="co-2">
-                <span className="erp-step">CO 2</span>
-                <div className="erp-type-title">
-                  <small>Arrêté du 23 janvier 2004</small>
-                  <h2>Voies engins, voies échelles et espaces libres</h2>
-                  <p>Ajoutez une ligne par façade accessible et indiquez comment elle est desservie. Chaque desserte est contrôlée selon son type.</p>
-                </div>
-                <Learn>La voie engins est la route du camion. La voie échelle est une portion de cette route, plus large et moins pentue, où le camion échelle se gare au pied de la façade. L’espace libre est une zone piétonne dégagée devant la façade.</Learn>
+              <Card id="co-4" step="CO 4" kicker={category ? catLabel(category) : ""} title="Nombre de façades accessibles">
+                {co4Requirement && <p className="co-line strong">Exigence : <b>{co4Requirement}</b></p>}
+                {co4.questions.length > 0 && <QuestionList questions={co4.questions} answers={answers} onAnswer={onAnswer} />}
+              </Card>
 
-                <div className="co-dessertes">
-                  {dessertes.map((d, index) => {
-                    const v = d.values;
-                    const p = `d${d.id}`;
-                    const itemChecks = ownerChecks(p);
-                    const itemNc = itemChecks.filter((c) => c.status === "nc").length;
-                    return (
-                      <article className={`co-desserte ${itemNc ? "has-nc" : ""}`} key={d.id}>
-                        <header className="co-desserte-heading">
-                          <span className="co-desserte-index">{index + 1}</span>
-                          <label>
-                            <small>Façade desservie</small>
-                            <input value={d.facade} onChange={(event) => updateDesserte(d.id, { facade: event.target.value })} placeholder="Ex. : Façade nord" />
-                          </label>
-                          <label>
-                            <small>Mode de desserte</small>
-                            <select value={d.kind} onChange={(event) => updateDesserte(d.id, { kind: event.target.value as DesserteKind })}>
-                              {(Object.keys(KIND_LABELS) as DesserteKind[])
-                                .filter((kind) => category === 4 || !(kind === "voie6" || kind === "impasse8" || kind === "passage") || kind === d.kind)
-                                .map((kind) => <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}
-                            </select>
-                          </label>
-                          <button type="button" onClick={() => removeDesserte(d.id)} aria-label={`Supprimer la desserte ${index + 1}`}>Supprimer</button>
-                        </header>
-                        <p className="co-desserte-help">{KIND_HELP[d.kind]}</p>
-
-                        <div className="erp-fields-grid">
-                          {isVoie(d.kind) && (
-                            <>
-                              <MeasureField label="Largeur de la voie" value={v.width} onChange={(x) => updateMeasure(d.id, "width", x)} unit="m" />
-                              <MeasureField
-                                label={d.kind === "engins" ? "Chaussée hors bandes de stationnement" : d.kind === "echelle" ? "Largeur libre de la chaussée" : "Chaussée libre de stationnement"}
-                                value={v.roadway}
-                                onChange={(x) => updateMeasure(d.id, "roadway", x)}
-                                unit="m"
-                              />
-                              {d.kind === "echelle" && (
-                                <>
-                                  <MeasureField label="Longueur de la section" value={v.length} onChange={(x) => updateMeasure(d.id, "length", x)} unit="m" />
-                                  <MeasureField label="Distance maximale entre deux points d’accès" value={v.accessSpacing} onChange={(x) => updateMeasure(d.id, "accessSpacing", x)} unit="m" hint="Points d’accès : balcons, coursives, baies…" />
-                                </>
-                              )}
-                              {!d.straight && (
-                                <MeasureField label="Rayon intérieur du virage le plus serré" value={v.radius} onChange={(x) => updateMeasure(d.id, "radius", x)} unit="m" />
-                              )}
-                              {!d.straight && v.radius !== undefined && v.radius > 0 && v.radius < 50 && (
-                                <MeasureField label="Surlargeur prévue dans ce virage" value={v.widening} onChange={(x) => updateMeasure(d.id, "widening", x)} unit="m" hint={`Exigée : S = 15 / R = ${fmt(15 / v.radius)} m.`} />
-                              )}
-                              <MeasureField label="Hauteur libre" value={v.clearHeight} onChange={(x) => updateMeasure(d.id, "clearHeight", x)} unit="m" hint="Sous porche, passerelle, auvent…" />
-                              <MeasureField label="Pente maximale" value={v.slope} onChange={(x) => updateMeasure(d.id, "slope", x)} unit="%" />
-                              <div className="co-toggles">
-                                <Toggle label="Voie rectiligne, sans virage" checked={d.straight} onChange={(checked) => updateDesserte(d.id, { straight: checked })} />
-                                {d.kind === "engins" && (
-                                  <Toggle label="Tronçon de moins de 20 m (chaussée réduite à 3 m, accotements supprimés)" checked={d.shortSection} onChange={(checked) => updateDesserte(d.id, { shortSection: checked })} />
-                                )}
-                                {d.kind === "echelle" && (
-                                  <Toggle label="Section en impasse (largeur 10 m, chaussée libre de 7 m)" checked={d.impasse} onChange={(checked) => updateDesserte(d.id, { impasse: checked })} />
-                                )}
-                              </div>
-                            </>
-                          )}
-
-                          {d.kind === "espaceLibre" && (
-                            <>
-                              <MeasureField label="Plus petite dimension de l’espace" value={v.smallest} onChange={(x) => updateMeasure(d.id, "smallest", x)} unit="m" />
-                              <MeasureField label="Largeur totale des sorties sur cet espace" value={v.exitsWidth} onChange={(x) => updateMeasure(d.id, "exitsWidth", x)} unit="m" />
-                              <MeasureField label="Distance des issues à une voie engins" value={v.distanceToRoad} onChange={(x) => updateMeasure(d.id, "distanceToRoad", x)} unit="m" />
-                              <MeasureField label="Largeur minimale de l’accès à l’espace" value={v.accessWidth} onChange={(x) => updateMeasure(d.id, "accessWidth", x)} unit="m" hint="Depuis la voie engins." />
-                            </>
-                          )}
-
-                          {d.kind === "passage" && (
-                            <>
-                              <MeasureField label="Largeur du passage" value={v.width} onChange={(x) => updateMeasure(d.id, "width", x)} unit="m" />
-                              <label className="erp-mode-select">
-                                <span>Nature du passage</span>
-                                <select value={d.passageMode} onChange={(event) => updateDesserte(d.id, { passageMode: event.target.value as Desserte["passageMode"] })}>
-                                  <option value="covered">Couvert et non désenfumé (limite 50 m)</option>
-                                  <option value="open">Désenfumé ou à l’air libre (limite 100 m)</option>
-                                </select>
-                              </label>
-                              <MeasureField label="Distance de tout point de l’établissement à une extrémité" value={v.passageDistance} onChange={(x) => updateMeasure(d.id, "passageDistance", x)} unit="m" />
-                            </>
-                          )}
-                        </div>
-
-                        <CheckList checks={itemChecks} onManual={answerManual} />
-                      </article>
-                    );
-                  })}
-                </div>
-                <button type="button" className="co-add" onClick={addDesserte}>+ Ajouter une façade desservie</button>
-                <p className="co-note">CO 2 § 4 : la permanence des conditions imposées aux voies, sections de voies et espaces libres doit être assurée (pas de stationnement, pas d’obstacle ajouté par la suite).</p>
-              </section>
-
-              {/* ---------------- CO 3 ---------------- */}
-              <section className="erp-question-card co-anchor" id="co-3">
-                <span className="erp-step">CO 3</span>
-                <div className="erp-type-title">
-                  <small>Arrêté du 12 juin 1995</small>
-                  <h2>Façades et baies accessibles</h2>
-                  <p>Une façade accessible permet aux secours d’intervenir à tous les niveaux recevant du public.</p>
-                </div>
-                <Learn>La baie accessible, c’est la « porte d’entrée » des pompiers par l’extérieur : une fenêtre qui s’ouvre, assez grande pour passer avec le matériel (1,30 m × 0,90 m au minimum).</Learn>
-                <div className="erp-fields-grid">
-                  <MeasureField label="Hauteur de la plus petite baie accessible" value={baieHeight} onChange={setBaieHeight} unit="m" />
-                  <MeasureField label="Largeur de la plus petite baie accessible" value={baieWidth} onChange={setBaieWidth} unit="m" />
-                  <YesNoRow label="Des façades aveugles ou à châssis fixes font-elles partie des façades accessibles exigées ?" value={blindFacades} onChange={setBlindFacades} />
-                  {blindFacades === "yes" && (
-                    <>
-                      <MeasureField label="Hauteur des baies accessibles créées" value={blindBaieHeight} onChange={setBlindBaieHeight} unit="m" />
-                      <MeasureField label="Largeur des baies accessibles créées" value={blindBaieWidth} onChange={setBlindBaieWidth} unit="m" />
-                      <MeasureField label="Plus petite distance entre deux baies d’un même niveau" value={blindSpacingMin} onChange={setBlindSpacingMin} unit="m" />
-                      <MeasureField label="Plus grande distance entre deux baies d’un même niveau" value={blindSpacingMax} onChange={setBlindSpacingMax} unit="m" />
-                      <MeasureField label="Décalage horizontal minimal avec les baies des niveaux voisins" value={blindVerticalOffset} onChange={setBlindVerticalOffset} unit="m" hint="Mesuré en projection horizontale, avec le niveau juste au-dessus et juste au-dessous." />
-                    </>
-                  )}
-                </div>
-                <CheckList checks={sectionChecks("co3")} onManual={answerManual} />
-              </section>
-
-              {/* ---------------- CO 4 ---------------- */}
-              <section className="erp-question-card co-anchor" id="co-4">
-                <span className="erp-step">CO 4</span>
-                <div className="erp-type-title">
-                  <small>{category ? catLabel(category) : ""}</small>
-                  <h2>Nombre de façades accessibles</h2>
-                  <p>Le nombre minimal de façades accessibles et de voies dépend de la catégorie et, en 1ʳᵉ catégorie, de l’effectif.</p>
-                </div>
-                <Learn>Plus l’établissement reçoit de monde, plus les secours doivent pouvoir l’attaquer par plusieurs côtés. Le contrôle compte les façades nommées dans la partie CO 2 et la largeur des voies saisies.</Learn>
-
-                {category === 1 && effectif !== undefined && effectif > 3500 && (
-                  <label className="erp-mode-select">
-                    <span>Solution retenue par le concepteur (CO 4 a)</span>
-                    <select value={variant3500} onChange={(event) => setVariant3500(event.target.value as Variant3500)}>
-                      <option value="twoOpposite">Deux façades opposées, deux voies de 12 m</option>
-                      <option value="three">Trois façades réparties, deux voies de 12 m et une voie de 8 m</option>
-                      <option value="four">Quatre façades, deux voies de 12 m et deux voies de 8 m</option>
-                    </select>
-                  </label>
-                )}
-
-                {co4 && <Requirement title="Exigence de l’article CO 4" tone={co4.facades === 0 ? "warning" : "neutral"}>{co4.text}{co4.extra && <><br /><br />{co4.extra}</>}</Requirement>}
-
-                {category === 1 && effectif !== undefined && effectif > 2500 && !(effectif > 3500 && variant3500 === "four") && (
-                  <div className="erp-fields-grid">
-                    {effectif > 3500 && (
-                      <>
-                        <MeasureField label="Périmètre du bâtiment" value={perimeter} onChange={setPerimeter} unit="m" />
-                        <MeasureField label="Longueur cumulée des façades accessibles" value={accessibleLength} onChange={setAccessibleLength} unit="m" hint="Condition 1 : plus de la moitié du périmètre." />
-                      </>
-                    )}
-                    <YesNoRow
-                      label="Condition 2 : les locaux du public en étage sont-ils tous sur les façades accessibles, ou séparés d’elles seulement par de larges dégagements ?"
-                      value={upperRoomsOnFacades}
-                      onChange={setUpperRoomsOnFacades}
-                    />
-                  </div>
-                )}
-                <CheckList checks={sectionChecks("co4")} onManual={answerManual} />
-              </section>
-
-              {/* ---------------- CO 5 ---------------- */}
-              <section className="erp-question-card co-anchor" id="co-5">
-                <span className="erp-step">CO 5</span>
-                <div className="erp-type-title">
-                  <small>Distribution par secteurs</small>
-                  <h2>Espaces libres et secteurs</h2>
-                  <p>Remplacement des voies échelles par des espaces libres, en application de CO 1 § 3 b.</p>
-                </div>
-                <Learn>Un secteur est une grande zone du bâtiment isolée des autres (CO 24 § 2). Dans ce cas, le règlement accepte qu’un espace libre remplace une voie échelle, à condition qu’un camion échelle puisse quand même s’y installer pour atteindre une baie de chaque secteur, à chaque niveau.</Learn>
-                {sectorsHigh ? (
-                  <>
-                    <Requirement title="Article applicable">
-                      Plancher bas du dernier niveau à plus de 8 m et distribution par secteurs : les voies échelles peuvent être remplacées, nombre pour nombre, par des espaces libres. Chaque espace libre doit permettre la mise en station d’une échelle aérienne pour atteindre, à chaque niveau, une baie accessible par secteur. Cette baie ouvre sur un dégagement ou sur un local accessible au public.
-                    </Requirement>
-                    {!dessertes.some((d) => d.kind === "espaceLibre") && (
-                      <p className="co-note">Aucun espace libre n’est déclaré dans la partie CO 2 : les façades sont desservies par des voies échelles, l’article CO 5 n’est donc pas mis en œuvre.</p>
-                    )}
-                    {dessertes.filter((d) => d.kind === "espaceLibre").map((d) => (
-                      <div className="co-sub" key={d.id}>
-                        <strong>{d.facade || "Façade sans nom"}</strong>
-                        <CheckList checks={ownerChecks(`d${d.id}`).filter((c) => c.section === "co5")} onManual={answerManual} />
-                      </div>
-                    ))}
-                  </>
+              <Card id="co-2" step="CO 2" kicker="Arrêté du 23 janvier 2004" title="Desserte de chaque façade">
+                {height === undefined || !distribution ? (
+                  <p className="co-line warning">Répondez d’abord aux questions du CO 1 (hauteur et distribution intérieure).</p>
+                ) : !facades.length ? (
+                  <p className="co-line warning">Répondez d’abord au CO 4 pour connaître le nombre de façades à contrôler.</p>
                 ) : (
-                  <div className="co-banner">
-                    <strong>Non applicable au projet</strong>
-                    <p>L’article CO 5 ne vise que les bâtiments distribués par secteurs dont le plancher bas du dernier niveau accessible au public est à plus de 8 m.</p>
-                  </div>
+                  facades.map((facade) => (
+                    <div className="co-facade" key={facade.title}>
+                      <h3>{facade.title} <span>{facade.requirement}</span></h3>
+                      <QuestionList questions={facade.questions} answers={answers} onAnswer={onAnswer} />
+                    </div>
+                  ))
                 )}
-              </section>
+              </Card>
+
+              <Card id="co-3" step="CO 3" kicker="Arrêté du 12 juin 1995" title="Façades et baies accessibles">
+                <QuestionList questions={co3.questions} answers={answers} onAnswer={onAnswer} />
+              </Card>
+
+              <Card id="co-5" step="CO 5" kicker="Distribution par secteurs" title="Espaces libres et secteurs">
+                {sectorsHigh ? (
+                  <p className="co-line">
+                    Applicable : une voie échelle peut être remplacée par un espace libre. Les questions s’affichent dans la façade concernée quand vous choisissez « Espace libre (CO 5) ».
+                    {co5Questions.length ? ` ${co5Questions.filter((q) => q.result?.status === "ok").length} / ${co5Questions.length} point(s) conforme(s).` : ""}
+                  </p>
+                ) : (
+                  <p className="co-line">Non applicable : l’article ne vise que les bâtiments distribués par secteurs dont le plancher bas du dernier niveau est à plus de 8 m.</p>
+                )}
+              </Card>
             </>
           )}
         </div>
 
-        {/* ---------------- Synthèse ---------------- */}
         <aside className="erp-calculation co-summary">
-          <small>CO 1 à CO 5 · Synthèse automatique</small>
+          <small>CO 1 à CO 5 · Synthèse</small>
           <h2>Non-conformités</h2>
-          <strong>{applicable ? counts.nc : "—"}</strong>
-          <span>{applicable ? `${counts.ok} conforme(s) · ${counts.todo} à vérifier` : "Analyse en attente"}</span>
+          <strong>{applicable ? nonConformities.length : "—"}</strong>
+          <span>{applicable ? `${conformCount} conforme(s) · ${remaining} question(s) sans réponse` : "Analyse en attente"}</span>
 
           <div className="erp-calculation-rows">
             <div><span>Catégorie</span><b>{category ? catLabel(category) : "À préciser"}</b></div>
             {category === 1 && <div><span>Effectif</span><b>{effectif !== undefined ? `${fmt(effectif)} pers.` : "—"}</b></div>}
             <div><span>Plancher bas du dernier niveau</span><b>{height !== undefined ? `${fmt(height)} m` : "—"}</b></div>
-            <div><span>Distribution intérieure</span><b>{DISTRIBUTION_LABELS[distribution]}</b></div>
-            {co4 && co4.facades > 0 && <div><span>Façades accessibles exigées</span><b>{co4.facades}</b></div>}
+            {applicable && facadeWidths.length > 0 && <div><span>Façades accessibles exigées</span><b>{facadeWidths.length}</b></div>}
           </div>
 
           {applicable && (
             <div className="co-summary-list">
               {nonConformities.length ? (
-                nonConformities.map((check) => (
-                  <a key={check.id} href={`#${CO_ARTICLES.find((a) => a.id === check.section)?.anchor ?? "co-1"}`}>
-                    <small>{check.article}{check.owner ? ` · ${dessertes.find((d) => `d${d.id}` === check.owner)?.facade ?? ""}` : ""}</small>
-                    <span>{check.label}</span>
+                nonConformities.map((q) => (
+                  <a key={q.id} href={`#${CO_ARTICLES.find((a) => a.id === q.section)?.anchor ?? "co-1"}`}>
+                    <small>{q.article}{facadeOf(q.id) ? ` · ${facadeOf(q.id)}` : ""}</small>
+                    <span>{q.result?.text}</span>
                   </a>
                 ))
               ) : (
-                <p>{counts.todo ? "Aucune non-conformité relevée pour l’instant. Complétez les points « À vérifier »." : "Aucune non-conformité relevée."}</p>
+                <p>Aucune non-conformité relevée pour l’instant.</p>
               )}
             </div>
           )}
-
-          <p className="erp-rounding-note">Les points « À vérifier » demandent une donnée chiffrée ou votre avis de contrôleur (boutons Conforme / Non conforme).</p>
         </aside>
       </div>
     </section>
