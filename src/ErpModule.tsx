@@ -2,14 +2,16 @@ import { useCallback, useState } from "react";
 import { ErpWorkspace, type ErpClassification } from "./ErpWorkspace";
 import { CO_ARTICLES, ErpConstruction } from "./ErpConstruction";
 import { ErpIsolement, ISO_ARTICLES } from "./ErpIsolement";
+import { ErpStructure, STRUCT_ARTICLES, type StackedInfo } from "./ErpStructure";
 import { clearErpStorage, usePersistentState, useSaveState } from "./persist";
 
-type ErpView = "classement" | "construction" | "isolement";
+type ErpView = "classement" | "construction" | "isolement" | "structure";
 type Article = { id: string; anchor: string; code: string; title: string };
 
 const GROUPS: Array<{ view: Exclude<ErpView, "classement">; number: string; title: string; subtitle: string; articles: Article[] }> = [
   { view: "construction", number: "02", title: "Desserte et façades", subtitle: "Articles CO 1 à CO 5", articles: CO_ARTICLES },
   { view: "isolement", number: "03", title: "Isolement / tiers", subtitle: "Articles CO 6 à CO 10", articles: ISO_ARTICLES },
+  { view: "structure", number: "04", title: "Résistance au feu", subtitle: "Articles CO 11 à CO 15", articles: STRUCT_ARTICLES },
 ];
 
 const categoryText = (classification: ErpClassification | null) => {
@@ -27,11 +29,11 @@ function Chevron({ open }: { open: boolean }) {
 
 export function ErpModule() {
   const [view, setView] = usePersistentState<ErpView>("menu.view", "classement");
-  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true });
+  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true, structure: true });
   const saved = useSaveState();
 
   const resetAnalysis = () => {
-    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 10) ?")) return;
+    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 15) ?")) return;
     clearErpStorage();
     window.location.reload();
   };
@@ -39,11 +41,13 @@ export function ErpModule() {
   const [classification, setClassification] = useState<ErpClassification | null>(null);
   const [height, setHeight] = useState<number | undefined>();
   const [category, setCategory] = useState<number | undefined>();
+  const [stackedInfo, setStackedInfo] = useState<StackedInfo>({});
   const [issues, setIssues] = useState<Record<string, number>>({});
 
   const handleClassification = useCallback((next: ErpClassification) => setClassification(next), []);
   const handleHeight = useCallback((next: number | undefined) => setHeight(next), []);
   const handleCategory = useCallback((next: number | undefined) => setCategory(next), []);
+  const handleStacked = useCallback((next: StackedInfo) => setStackedInfo(next), []);
   const handleIssues = useCallback((next: Record<string, number>) => setIssues((current) => ({ ...current, ...next })), []);
 
   const go = (next: ErpView, anchor?: string) => {
@@ -138,7 +142,10 @@ export function ErpModule() {
           <ErpConstruction classification={classification} onIssuesChange={handleIssues} onHeightChange={handleHeight} onCategoryChange={handleCategory} />
         </div>
         <div hidden={view !== "isolement"}>
-          <ErpIsolement sharedHeight={height} sharedCategory={category !== undefined && category <= 4 ? category : undefined} onIssuesChange={handleIssues} />
+          <ErpIsolement sharedHeight={height} sharedCategory={category !== undefined && category <= 4 ? category : undefined} onIssuesChange={handleIssues} onStackedChange={handleStacked} />
+        </div>
+        <div hidden={view !== "structure"}>
+          <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onIssuesChange={handleIssues} />
         </div>
       </div>
     </div>

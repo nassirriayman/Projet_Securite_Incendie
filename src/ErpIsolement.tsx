@@ -19,12 +19,15 @@ export function ErpIsolement({
   sharedHeight,
   sharedCategory,
   onIssuesChange,
+  onStackedChange,
 }: {
   /** Hauteur saisie dans la partie 02 (CO 1) : reprise automatiquement. */
   sharedHeight?: number;
   /** Catégorie (1 à 4) retenue dans la partie 02 : reprise automatiquement. */
   sharedCategory?: number;
   onIssuesChange?: (issues: Record<IsoSectionId, number>) => void;
+  /** Tiers superposé et degré du plancher d’isolement (CO 9), transmis à la partie 04. */
+  onStackedChange?: (info: { stacked?: "yes" | "no"; floorHours?: number }) => void;
 }) {
   const [answers, onAnswer] = useAnswers("isolement.answers");
   const builder = (section: IsoSectionId) => createBuilder<IsoSectionId>(section, answers);
@@ -173,6 +176,7 @@ export function ErpIsolement({
   /* ---------- CO 9 : tiers superposés ---------- */
   const co9 = builder("co9");
   let co9Note: string | undefined;
+  let co9Hours: number | undefined;
   if (stacked === "yes") {
     const lowerRisk = rp
       ? co9.yesno("lowerRp", "CO 9", "Celui qui est en partie inférieure (l’établissement ou le tiers) est-il à risques particuliers ?")
@@ -183,6 +187,7 @@ export function ErpIsolement({
       co9Note = riskParticular === undefined ? "Répondez d’abord à la question sur les risques particuliers (CO 6)." : undefined;
     } else {
       const hours = height <= 8 ? (lowerRisk === "yes" ? 2 : 1) : (lowerRisk === "yes" ? 3 : 2);
+      co9Hours = hours;
       co9Note = `Plancher bas ${height <= 8 ? "à 8 m ou moins" : "à plus de 8 m"}, partie inférieure à risques ${lowerRisk === "yes" ? "particuliers" : "courants"} : plancher séparatif CF ${hours} h exigé.`;
       co9.yesno(`floor${hours}`, "CO 9", `Le plancher séparatif est-il coupe-feu ${hours} h ?`, {
         expect: "yes", nc: `Plancher séparatif CF ${hours} h exigé.`,
@@ -298,6 +303,11 @@ export function ErpIsolement({
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
+  const stackedKey = JSON.stringify({ stacked: stacked ?? null, floorHours: co9Hours ?? null });
+  useEffect(() => {
+    const info = JSON.parse(stackedKey) as { stacked: "yes" | "no" | null; floorHours: number | null };
+    onStackedChange?.({ stacked: info.stacked ?? undefined, floorHours: info.floorHours ?? undefined });
+  }, [stackedKey, onStackedChange]);
 
   const notConcerned = (text: string) => <p className="co-line">{text}</p>;
 
