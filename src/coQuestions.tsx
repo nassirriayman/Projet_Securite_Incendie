@@ -1,0 +1,282 @@
+import { useState, type ReactNode } from "react";
+
+/* ------------------------------------------------------------------ */
+/*  Moteur de questions partagé par les parties ERP (CO 1 à CO 10…)    */
+/* ------------------------------------------------------------------ */
+
+export type Status = "ok" | "nc" | "todo" | "info";
+export type Answer = number | string | undefined;
+export type Option = { value: string; label: string };
+
+export type Question<S extends string = string> = {
+  id: string;
+  section: S;
+  article: string;
+  label: string;
+  hint?: string;
+  kind: "number" | "yesno" | "choice" | "select";
+  unit?: string;
+  options?: Option[];
+  nested?: boolean;
+  result?: { status: Status; text: string };
+};
+
+export type NumberRule = {
+  test: (value: number) => boolean;
+  expected: string;
+  /** Statut affiché si la règle n’est pas respectée (par défaut : non conforme). */
+  failStatus?: Status;
+  failText?: string;
+  /** Force l’état « en attente » quand une donnée liée manque. */
+  pending?: boolean;
+};
+
+export type QuestionOptions<S extends string> = { hint?: string; nested?: boolean; section?: S };
+
+export const fmt = (value: number) => value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+
+/** Réponses du questionnaire : un clic sur la réponse déjà choisie l’efface. */
+export function useAnswers(initial: Record<string, Answer> = {}) {
+  const [answers, setAnswers] = useState<Record<string, Answer>>(initial);
+  const onAnswer = (id: string, value: Answer) =>
+    setAnswers((current) => {
+      const next = { ...current };
+      if (value === undefined) delete next[id];
+      else next[id] = value;
+      return next;
+    });
+  return [answers, onAnswer] as const;
+}
+
+export function createBuilder<S extends string>(section: S, answers: Record<string, Answer>) {
+  const questions: Question<S>[] = [];
+  const num = (id: string) => (typeof answers[id] === "number" ? (answers[id] as number) : undefined);
+  const str = (id: string) => (typeof answers[id] === "string" ? (answers[id] as string) : undefined);
+
+  const number = (id: string, article: string, label: string, unit: string, rule?: NumberRule, opts: QuestionOptions<S> = {}) => {
+    const value = num(id);
+    let result: Question["result"];
+    if (rule) {
+      if (value === undefined || rule.pending) {
+        result = { status: "todo", text: `Exigence : ${rule.expected}` };
+      } else if (rule.test(value)) {
+        result = { status: "ok", text: `Conforme — exigence : ${rule.expected}` };
+      } else {
+        result = {
+          status: rule.failStatus ?? "nc",
+          text: rule.failText ?? `Non conforme : ${fmt(value)} ${unit} pour une exigence de ${rule.expected}`,
+        };
+      }
+    }
+    questions.push({ id, section: opts.section ?? section, article, label, hint: opts.hint, kind: "number", unit, nested: opts.nested, result });
+    return value;
+  };
+
+  const yesno = (
+    id: string, article: string, label: string,
+    opts: QuestionOptions<S> & {
+      expect?: "yes" | "no"; nc?: string; ok?: string;
+      okYes?: string; okNo?: string; infoYes?: string; infoNo?: string;
+    } = {},
+  ) => {
+    const value = str(id) as "yes" | "no" | undefined;
+    let result: Question["result"];
+    if (value && opts.expect) {
+      result = value === opts.expect ? { status: "ok", text: opts.ok ?? "Conforme" } : { status: "nc", text: opts.nc ?? "Non conforme" };
+    } else if (value === "yes" && opts.okYes) {
+      result = { status: "ok", text: opts.okYes };
+    } else if (value === "no" && opts.okNo) {
+      result = { status: "ok", text: opts.okNo };
+    } else if (value === "yes" && opts.infoYes) {
+      result = { status: "info", text: opts.infoYes };
+    } else if (value === "no" && opts.infoNo) {
+      result = { status: "info", text: opts.infoNo };
+    }
+    questions.push({ id, section: opts.section ?? section, article, label, hint: opts.hint, kind: "yesno", nested: opts.nested, result });
+    return value;
+  };
+
+  const choice = (
+    id: string, article: string, label: string, options: Option[],
+    opts: QuestionOptions<S> & { select?: boolean; results?: Record<string, { status: Status; text: string }> } = {},
+  ) => {
+    const value = str(id);
+    questions.push({
+      id, section: opts.section ?? section, article, label, hint: opts.hint,
+      kind: opts.select ? "select" : "choice", options, nested: opts.nested,
+      result: value ? opts.results?.[value] : undefined,
+    });
+    return value;
+  };
+
+  return { questions, number, yesno, choice, num, str };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Affichage                                                          */
+/* ------------------------------------------------------------------ */
+
+export function QuestionList({
+  questions,
+  answers,
+  onAnswer,
+}: {
+  questions: Question[];
+  answers: Record<string, Answer>;
+  onAnswer: (id: string, value: Answer) => void;
+}) {
+  let index = 0;
+  return (
+    <div className="co-questions">
+      {questions.map((question) => {
+        if (!question.nested) index += 1;
+        const value = answers[question.id];
+        return (
+          <div className={`co-q ${question.nested ? "nested" : ""}`} key={question.id}>
+            <span className="co-q-index">{question.nested ? "↳" : String(index).padStart(2, "0")}</span>
+            <div className="co-q-copy">
+              <h3>{question.label}</h3>
+              {question.hint && <p>{question.hint}</p>}
+            </div>
+            <div className="co-q-input">
+              {question.kind === "number" && (
+                <label className="co-num">
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={typeof value === "number" ? value : ""}
+                    placeholder="—"
+                    aria-label={question.label}
+                    onChange={(event) =>
+                      onAnswer(question.id, event.target.value === "" ? undefined : Math.max(0, Number(event.target.value)))
+                    }
+                  />
+                  <span>{question.unit}</span>
+                </label>
+              )}
+              {question.kind === "yesno" && (
+                <div className="choices">
+                  {(["yes", "no"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      className={`choice ${value === option ? "selected" : ""}`}
+                      onClick={() => onAnswer(question.id, value === option ? undefined : option)}
+                    >
+                      <span className="choice-dot" />
+                      {option === "yes" ? "Oui" : "Non"}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {question.kind === "choice" && (
+                <div className="choices co-choices">
+                  {question.options?.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`choice ${value === option.value ? "selected" : ""}`}
+                      onClick={() => onAnswer(question.id, value === option.value ? undefined : option.value)}
+                    >
+                      <span className="choice-dot" />
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {question.kind === "select" && (
+                <select className="co-select" aria-label={question.label} value={typeof value === "string" ? value : ""} onChange={(event) => onAnswer(question.id, event.target.value)}>
+                  {question.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              )}
+            </div>
+            {question.result && (
+              <p className={`co-q-result ${question.result.status}`}>
+                <small>{question.article}</small>
+                {question.result.text}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Card({
+  id, step, kicker, title, children,
+}: {
+  id: string; step: string; kicker: string; title: string; children: ReactNode;
+}) {
+  return (
+    <section className="erp-question-card co-anchor co-card" id={id}>
+      <span className="erp-step">{step}</span>
+      <div className="erp-type-title">
+        <small>{kicker}</small>
+        <h2>{title}</h2>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Panneau de synthèse (à droite) : nombre de non-conformités et liste cliquable. */
+export function SummaryAside({
+  kicker,
+  active,
+  questions,
+  answers,
+  rows,
+  anchorOf,
+  ownerOf,
+}: {
+  kicker: string;
+  active: boolean;
+  questions: Question[];
+  answers: Record<string, Answer>;
+  rows: Array<[string, string]>;
+  anchorOf: (section: string) => string;
+  ownerOf?: (id: string) => string;
+}) {
+  const nonConformities = questions.filter((q) => q.result?.status === "nc");
+  const conformCount = questions.filter((q) => q.result?.status === "ok").length;
+  const remaining = questions.filter((q) => answers[q.id] === undefined && q.kind !== "select").length;
+  return (
+    <aside className="erp-calculation co-summary">
+      <small>{kicker}</small>
+      <h2>Non-conformités</h2>
+      <strong>{active ? nonConformities.length : "—"}</strong>
+      <span>{active ? `${conformCount} conforme(s) · ${remaining} question(s) sans réponse` : "Analyse en attente"}</span>
+
+      <div className="erp-calculation-rows">
+        {rows.map(([label, value]) => <div key={label}><span>{label}</span><b>{value}</b></div>)}
+      </div>
+
+      {active && (
+        <div className="co-summary-list">
+          {nonConformities.length ? (
+            nonConformities.map((q) => {
+              const owner = ownerOf?.(q.id);
+              return (
+                <a key={q.id} href={`#${anchorOf(q.section)}`}>
+                  <small>{q.article}{owner ? ` · ${owner}` : ""}</small>
+                  <span>{q.result?.text}</span>
+                </a>
+              );
+            })
+          ) : (
+            <p>Aucune non-conformité relevée pour l’instant.</p>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/** Compte les non-conformités par section, pour les pastilles du menu. */
+export function countIssues<S extends string>(sections: readonly S[], questions: Question<S>[]) {
+  const result = Object.fromEntries(sections.map((s) => [s, 0])) as Record<S, number>;
+  questions.forEach((q) => { if (q.result?.status === "nc") result[q.section] += 1; });
+  return result;
+}

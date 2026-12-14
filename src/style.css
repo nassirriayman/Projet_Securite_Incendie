@@ -686,3 +686,6 @@ button { color: inherit; }
   .co-summary-list { margin: 0 -20px; }
   .co-summary-list a, .co-summary-list p { padding-left: 20px; padding-right: 20px; }
 }
+
+/* Partie 03 — note de version */
+.co-version-note { max-width: 760px; margin: -14px 0 24px; }

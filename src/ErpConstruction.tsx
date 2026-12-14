@@ -1,40 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect } from "react";
 import type { ErpClassification } from "./ErpWorkspace";
-
-/* ------------------------------------------------------------------ */
-/*  Types                                                              */
-/* ------------------------------------------------------------------ */
+import {
+  Card, QuestionList, SummaryAside, countIssues, createBuilder, fmt, useAnswers,
+  type Option, type Question,
+} from "./coQuestions";
 
 type Category = 1 | 2 | 3 | 4 | 5;
-type Status = "ok" | "nc" | "todo" | "info";
-type Answer = number | string | undefined;
-type Option = { value: string; label: string };
 export type CoSectionId = "co1" | "co2" | "co3" | "co4" | "co5";
-
-type Question = {
-  id: string;
-  section: CoSectionId;
-  article: string;
-  label: string;
-  hint?: string;
-  kind: "number" | "yesno" | "choice" | "select";
-  unit?: string;
-  options?: Option[];
-  nested?: boolean;
-  result?: { status: Status; text: string };
-};
-
-type NumberRule = {
-  test: (value: number) => boolean;
-  expected: string;
-  /** Statut affiché si la règle n’est pas respectée (par défaut : non conforme). */
-  failStatus?: Status;
-  failText?: string;
-  /** Force l’état « en attente » quand une donnée liée manque. */
-  pending?: boolean;
-};
-
-type QuestionOptions = { hint?: string; nested?: boolean; section?: CoSectionId };
+const CO_SECTIONS: CoSectionId[] = ["co1", "co2", "co3", "co4", "co5"];
 
 /** Ordre logique du contrôle : le CO 4 fixe le nombre de façades à contrôler au CO 2. */
 export const CO_ARTICLES: Array<{ id: CoSectionId; anchor: string; code: string; title: string }> = [
@@ -45,178 +18,7 @@ export const CO_ARTICLES: Array<{ id: CoSectionId; anchor: string; code: string;
   { id: "co5", anchor: "co-5", code: "CO 5", title: "Espaces libres et secteurs" },
 ];
 
-const fmt = (value: number) => value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
 const catLabel = (category: Category) => (category === 1 ? "1ʳᵉ catégorie" : `${category}ᵉ catégorie`);
-
-/* ------------------------------------------------------------------ */
-/*  Constructeur de questions                                          */
-/* ------------------------------------------------------------------ */
-
-function createBuilder(section: CoSectionId, answers: Record<string, Answer>) {
-  const questions: Question[] = [];
-  const num = (id: string) => (typeof answers[id] === "number" ? (answers[id] as number) : undefined);
-  const str = (id: string) => (typeof answers[id] === "string" ? (answers[id] as string) : undefined);
-
-  const number = (id: string, article: string, label: string, unit: string, rule?: NumberRule, opts: QuestionOptions = {}) => {
-    const value = num(id);
-    let result: Question["result"];
-    if (rule) {
-      if (value === undefined || rule.pending) {
-        result = { status: "todo", text: `Exigence : ${rule.expected}` };
-      } else if (rule.test(value)) {
-        result = { status: "ok", text: `Conforme — exigence : ${rule.expected}` };
-      } else {
-        result = {
-          status: rule.failStatus ?? "nc",
-          text: rule.failText ?? `Non conforme : ${fmt(value)} ${unit} pour une exigence de ${rule.expected}`,
-        };
-      }
-    }
-    questions.push({ id, section: opts.section ?? section, article, label, hint: opts.hint, kind: "number", unit, nested: opts.nested, result });
-    return value;
-  };
-
-  const yesno = (
-    id: string, article: string, label: string,
-    opts: QuestionOptions & { expect?: "yes" | "no"; nc?: string; ok?: string; infoYes?: string; infoNo?: string } = {},
-  ) => {
-    const value = str(id) as "yes" | "no" | undefined;
-    let result: Question["result"];
-    if (value && opts.expect) {
-      result = value === opts.expect ? { status: "ok", text: opts.ok ?? "Conforme" } : { status: "nc", text: opts.nc ?? "Non conforme" };
-    } else if (value === "yes" && opts.infoYes) {
-      result = { status: "info", text: opts.infoYes };
-    } else if (value === "no" && opts.infoNo) {
-      result = { status: "info", text: opts.infoNo };
-    }
-    questions.push({ id, section: opts.section ?? section, article, label, hint: opts.hint, kind: "yesno", nested: opts.nested, result });
-    return value;
-  };
-
-  const choice = (
-    id: string, article: string, label: string, options: Option[],
-    opts: QuestionOptions & { select?: boolean; results?: Record<string, { status: Status; text: string }> } = {},
-  ) => {
-    const value = str(id);
-    questions.push({
-      id, section: opts.section ?? section, article, label, hint: opts.hint,
-      kind: opts.select ? "select" : "choice", options, nested: opts.nested,
-      result: value ? opts.results?.[value] : undefined,
-    });
-    return value;
-  };
-
-  return { questions, number, yesno, choice, num, str };
-}
-
-/* ------------------------------------------------------------------ */
-/*  Affichage                                                          */
-/* ------------------------------------------------------------------ */
-
-function QuestionList({
-  questions,
-  answers,
-  onAnswer,
-}: {
-  questions: Question[];
-  answers: Record<string, Answer>;
-  onAnswer: (id: string, value: Answer) => void;
-}) {
-  let index = 0;
-  return (
-    <div className="co-questions">
-      {questions.map((question) => {
-        if (!question.nested) index += 1;
-        const value = answers[question.id];
-        return (
-          <div className={`co-q ${question.nested ? "nested" : ""}`} key={question.id}>
-            <span className="co-q-index">{question.nested ? "↳" : String(index).padStart(2, "0")}</span>
-            <div className="co-q-copy">
-              <h3>{question.label}</h3>
-              {question.hint && <p>{question.hint}</p>}
-            </div>
-            <div className="co-q-input">
-              {question.kind === "number" && (
-                <label className="co-num">
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={typeof value === "number" ? value : ""}
-                    placeholder="—"
-                    aria-label={question.label}
-                    onChange={(event) =>
-                      onAnswer(question.id, event.target.value === "" ? undefined : Math.max(0, Number(event.target.value)))
-                    }
-                  />
-                  <span>{question.unit}</span>
-                </label>
-              )}
-              {question.kind === "yesno" && (
-                <div className="choices">
-                  {(["yes", "no"] as const).map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      className={`choice ${value === option ? "selected" : ""}`}
-                      onClick={() => onAnswer(question.id, value === option ? undefined : option)}
-                    >
-                      <span className="choice-dot" />
-                      {option === "yes" ? "Oui" : "Non"}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {question.kind === "choice" && (
-                <div className="choices co-choices">
-                  {question.options?.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      className={`choice ${value === option.value ? "selected" : ""}`}
-                      onClick={() => onAnswer(question.id, value === option.value ? undefined : option.value)}
-                    >
-                      <span className="choice-dot" />
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {question.kind === "select" && (
-                <select className="co-select" aria-label={question.label} value={typeof value === "string" ? value : ""} onChange={(event) => onAnswer(question.id, event.target.value)}>
-                  {question.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              )}
-            </div>
-            {question.result && (
-              <p className={`co-q-result ${question.result.status}`}>
-                <small>{question.article}</small>
-                {question.result.text}
-              </p>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function Card({
-  id, step, kicker, title, children,
-}: {
-  id: string; step: string; kicker: string; title: string; children: ReactNode;
-}) {
-  return (
-    <section className="erp-question-card co-anchor co-card" id={id}>
-      <span className="erp-step">{step}</span>
-      <div className="erp-type-title">
-        <small>{kicker}</small>
-        <h2>{title}</h2>
-      </div>
-      {children}
-    </section>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /*  Module principal                                                   */
@@ -225,21 +27,16 @@ function Card({
 export function ErpConstruction({
   classification,
   onIssuesChange,
+  onHeightChange,
 }: {
   classification: ErpClassification | null;
   onIssuesChange?: (issues: Record<CoSectionId, number>) => void;
+  onHeightChange?: (height: number | undefined) => void;
 }) {
-  const [answers, setAnswers] = useState<Record<string, Answer>>({ cat: "auto" });
-  const onAnswer = (id: string, value: Answer) =>
-    setAnswers((current) => {
-      const next = { ...current };
-      if (value === undefined) delete next[id];
-      else next[id] = value;
-      return next;
-    });
+  const [answers, onAnswer] = useAnswers({ cat: "auto" });
 
   /* ---------- 00 · Catégorie ---------- */
-  const base = createBuilder("co1", answers);
+  const base = createBuilder<CoSectionId>("co1", answers);
   const autoCategory = classification?.category ?? null;
   base.choice("cat", "Classement", "Catégorie de l’établissement", [
     {
@@ -261,7 +58,7 @@ export function ErpConstruction({
   const applicable = category !== null && category !== 5;
 
   /* ---------- CO 1 ---------- */
-  const co1 = createBuilder("co1", answers);
+  const co1 = createBuilder<CoSectionId>("co1", answers);
   const height = co1.number("h", "CO 1 § 3", "Hauteur du plancher bas du dernier niveau accessible au public", "m", undefined, {
     hint: "Mesurée depuis le sol accessible aux engins de secours. Seuil clé : 8 m.",
   });
@@ -294,7 +91,7 @@ export function ErpConstruction({
         : "voies engins (CO 2 § 1) ou espaces libres (CO 2 § 3).";
 
   /* ---------- CO 4 ---------- */
-  const co4 = createBuilder("co4", answers);
+  const co4 = createBuilder<CoSectionId>("co4", answers);
   let groundFloor: "yes" | "no" | undefined;
   let conditionsFail = false;
   let solution: string | undefined;
@@ -363,7 +160,7 @@ export function ErpConstruction({
 
   /* ---------- CO 2 (et CO 5) : une série de questions par façade ---------- */
   const facades = facadeWidths.map((requiredWidth, index) => {
-    const f = createBuilder("co2", answers);
+    const f = createBuilder<CoSectionId>("co2", answers);
     const p = `f${index + 1}.`;
     let mode: string | undefined;
 
@@ -509,7 +306,7 @@ export function ErpConstruction({
   });
 
   /* ---------- CO 3 ---------- */
-  const co3 = createBuilder("co3", answers);
+  const co3 = createBuilder<CoSectionId>("co3", answers);
   co3.yesno("exit", "CO 3 § 2", "Chaque façade accessible a-t-elle une sortie normale au niveau d’accès ?", { expect: "yes", nc: "Une sortie normale est exigée au niveau d’accès de chaque façade accessible." });
   if (co3.yesno("baies", "CO 3 § 2", "Y a-t-il des baies accessibles à chaque niveau recevant du public ?", { expect: "yes", nc: "Chaque niveau recevant du public doit avoir des baies accessibles." }) === "yes") {
     co3.number("baieH", "CO 3 § 3", "Hauteur de la plus petite baie accessible", "m", { test: (v) => v >= 1.3, expected: "1,30 m minimum" }, { nested: true });
@@ -527,20 +324,17 @@ export function ErpConstruction({
   }
 
   /* ---------- Synthèse ---------- */
-  const all: Question[] = [
+  const all: Question<CoSectionId>[] = [
     ...base.questions,
     ...(applicable ? [...co1.questions, ...co4.questions, ...facades.flatMap((facade) => facade.questions), ...co3.questions] : []),
   ];
-  const nonConformities = all.filter((q) => q.result?.status === "nc");
-  const conformCount = all.filter((q) => q.result?.status === "ok").length;
-  const remaining = all.filter((q) => answers[q.id] === undefined && q.kind !== "select").length;
-
-  const issuesBySection: Record<CoSectionId, number> = { co1: 0, co2: 0, co3: 0, co4: 0, co5: 0 };
-  nonConformities.forEach((q) => { issuesBySection[q.section] += 1; });
-  const issuesKey = JSON.stringify(issuesBySection);
+  const issuesKey = JSON.stringify(countIssues(CO_SECTIONS, all));
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
+  useEffect(() => {
+    onHeightChange?.(height);
+  }, [height, onHeightChange]);
 
   const facadeOf = (id: string) => {
     const match = /^f(\d+)\./.exec(id);
@@ -614,34 +408,20 @@ export function ErpConstruction({
           )}
         </div>
 
-        <aside className="erp-calculation co-summary">
-          <small>CO 1 à CO 5 · Synthèse</small>
-          <h2>Non-conformités</h2>
-          <strong>{applicable ? nonConformities.length : "—"}</strong>
-          <span>{applicable ? `${conformCount} conforme(s) · ${remaining} question(s) sans réponse` : "Analyse en attente"}</span>
-
-          <div className="erp-calculation-rows">
-            <div><span>Catégorie</span><b>{category ? catLabel(category) : "À préciser"}</b></div>
-            {category === 1 && <div><span>Effectif</span><b>{effectif !== undefined ? `${fmt(effectif)} pers.` : "—"}</b></div>}
-            <div><span>Plancher bas du dernier niveau</span><b>{height !== undefined ? `${fmt(height)} m` : "—"}</b></div>
-            {applicable && facadeWidths.length > 0 && <div><span>Façades accessibles exigées</span><b>{facadeWidths.length}</b></div>}
-          </div>
-
-          {applicable && (
-            <div className="co-summary-list">
-              {nonConformities.length ? (
-                nonConformities.map((q) => (
-                  <a key={q.id} href={`#${CO_ARTICLES.find((a) => a.id === q.section)?.anchor ?? "co-1"}`}>
-                    <small>{q.article}{facadeOf(q.id) ? ` · ${facadeOf(q.id)}` : ""}</small>
-                    <span>{q.result?.text}</span>
-                  </a>
-                ))
-              ) : (
-                <p>Aucune non-conformité relevée pour l’instant.</p>
-              )}
-            </div>
-          )}
-        </aside>
+        <SummaryAside
+          kicker="CO 1 à CO 5 · Synthèse"
+          active={applicable}
+          questions={all}
+          answers={answers}
+          anchorOf={(section) => CO_ARTICLES.find((article) => article.id === section)?.anchor ?? "co-1"}
+          ownerOf={facadeOf}
+          rows={[
+            ["Catégorie", category ? catLabel(category) : "À préciser"],
+            ...(category === 1 ? [["Effectif", effectif !== undefined ? `${fmt(effectif)} pers.` : "—"] as [string, string]] : []),
+            ["Plancher bas du dernier niveau", height !== undefined ? `${fmt(height)} m` : "—"],
+            ...(applicable && facadeWidths.length > 0 ? [["Façades accessibles exigées", String(facadeWidths.length)] as [string, string]] : []),
+          ]}
+        />
       </div>
     </section>
   );

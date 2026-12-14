@@ -1,8 +1,15 @@
 import { useCallback, useState } from "react";
 import { ErpWorkspace, type ErpClassification } from "./ErpWorkspace";
-import { CO_ARTICLES, ErpConstruction, type CoSectionId } from "./ErpConstruction";
+import { CO_ARTICLES, ErpConstruction } from "./ErpConstruction";
+import { ErpIsolement, ISO_ARTICLES } from "./ErpIsolement";
 
-type ErpView = "classement" | "construction";
+type ErpView = "classement" | "construction" | "isolement";
+type Article = { id: string; anchor: string; code: string; title: string };
+
+const GROUPS: Array<{ view: Exclude<ErpView, "classement">; number: string; title: string; subtitle: string; articles: Article[] }> = [
+  { view: "construction", number: "02", title: "Desserte et façades", subtitle: "Articles CO 1 à CO 5", articles: CO_ARTICLES },
+  { view: "isolement", number: "03", title: "Isolement / tiers", subtitle: "Articles CO 6 à CO 10", articles: ISO_ARTICLES },
+];
 
 const categoryText = (classification: ErpClassification | null) => {
   if (!classification?.category) return "À déterminer";
@@ -19,14 +26,15 @@ function Chevron({ open }: { open: boolean }) {
 
 export function ErpModule() {
   const [view, setView] = useState<ErpView>("classement");
-  const [coOpen, setCoOpen] = useState(true);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ construction: true, isolement: true });
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
   const [classification, setClassification] = useState<ErpClassification | null>(null);
-  const [issues, setIssues] = useState<Record<CoSectionId, number>>({ co1: 0, co2: 0, co3: 0, co4: 0, co5: 0 });
+  const [height, setHeight] = useState<number | undefined>();
+  const [issues, setIssues] = useState<Record<string, number>>({});
 
   const handleClassification = useCallback((next: ErpClassification) => setClassification(next), []);
-  const handleIssues = useCallback((next: Record<CoSectionId, number>) => setIssues(next), []);
-  const totalIssues = Object.values(issues).reduce((sum, value) => sum + value, 0);
+  const handleHeight = useCallback((next: number | undefined) => setHeight(next), []);
+  const handleIssues = useCallback((next: Record<string, number>) => setIssues((current) => ({ ...current, ...next })), []);
 
   const go = (next: ErpView, anchor?: string) => {
     setView(next);
@@ -43,11 +51,7 @@ export function ErpModule() {
         <nav aria-label="Étapes de l’analyse ERP">
           <p className="nav-label">Analyse ERP</p>
 
-          <button
-            type="button"
-            className={`nav-item ${view === "classement" ? "active" : ""}`}
-            onClick={() => go("classement")}
-          >
+          <button type="button" className={`nav-item ${view === "classement" ? "active" : ""}`} onClick={() => go("classement")}>
             <span className="nav-number">01</span>
             <span>
               <strong>Classement</strong>
@@ -55,47 +59,54 @@ export function ErpModule() {
             </span>
           </button>
 
-          <div className={`erp-nav-group ${coOpen ? "open" : ""}`}>
-            <div className="erp-nav-group-row">
-              <button
-                type="button"
-                className={`nav-item ${view === "construction" ? "active" : ""} ${totalIssues ? "has-danger" : ""}`}
-                onClick={() => { setCoOpen(true); go("construction"); }}
-              >
-                <span className="nav-number">02</span>
-                <span>
-                  <strong>Desserte et façades</strong>
-                  <small>Articles CO 1 à CO 5</small>
-                </span>
-                {!!totalIssues && <span className="nav-danger" aria-label={`${totalIssues} non-conformité(s)`}>{totalIssues}</span>}
-              </button>
-              <button
-                type="button"
-                className="erp-nav-toggle"
-                aria-expanded={coOpen}
-                aria-controls="erp-nav-co"
-                aria-label={coOpen ? "Replier les articles CO" : "Déplier les articles CO"}
-                onClick={() => setCoOpen((open) => !open)}
-              >
-                <Chevron open={coOpen} />
-              </button>
-            </div>
+          {GROUPS.map((group) => {
+            const open = openGroups[group.view];
+            const total = group.articles.reduce((sum, article) => sum + (issues[article.id] ?? 0), 0);
+            const listId = `erp-nav-${group.view}`;
+            return (
+              <div className={`erp-nav-group ${open ? "open" : ""}`} key={group.view}>
+                <div className="erp-nav-group-row">
+                  <button
+                    type="button"
+                    className={`nav-item ${view === group.view ? "active" : ""} ${total ? "has-danger" : ""}`}
+                    onClick={() => { setOpenGroups((current) => ({ ...current, [group.view]: true })); go(group.view); }}
+                  >
+                    <span className="nav-number">{group.number}</span>
+                    <span>
+                      <strong>{group.title}</strong>
+                      <small>{group.subtitle}</small>
+                    </span>
+                    {!!total && <span className="nav-danger" aria-label={`${total} non-conformité(s)`}>{total}</span>}
+                  </button>
+                  <button
+                    type="button"
+                    className="erp-nav-toggle"
+                    aria-expanded={open}
+                    aria-controls={listId}
+                    aria-label={open ? `Replier ${group.subtitle}` : `Déplier ${group.subtitle}`}
+                    onClick={() => setOpenGroups((current) => ({ ...current, [group.view]: !current[group.view] }))}
+                  >
+                    <Chevron open={open} />
+                  </button>
+                </div>
 
-            <div className="erp-nav-sub" id="erp-nav-co" hidden={!coOpen}>
-              {CO_ARTICLES.map((article) => (
-                <button
-                  type="button"
-                  key={article.id}
-                  className={view === "construction" && activeAnchor === article.anchor ? "active" : ""}
-                  onClick={() => go("construction", article.anchor)}
-                >
-                  <b>{article.code}</b>
-                  <span>{article.title}</span>
-                  {!!issues[article.id] && <em>{issues[article.id]}</em>}
-                </button>
-              ))}
-            </div>
-          </div>
+                <div className="erp-nav-sub" id={listId} hidden={!open}>
+                  {group.articles.map((article) => (
+                    <button
+                      type="button"
+                      key={article.id}
+                      className={view === group.view && activeAnchor === article.anchor ? "active" : ""}
+                      onClick={() => go(group.view, article.anchor)}
+                    >
+                      <b>{article.code}</b>
+                      <span>{article.title}</span>
+                      {!!issues[article.id] && <em>{issues[article.id]}</em>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </nav>
       </aside>
 
@@ -104,7 +115,10 @@ export function ErpModule() {
           <ErpWorkspace onClassification={handleClassification} />
         </div>
         <div hidden={view !== "construction"}>
-          <ErpConstruction classification={classification} onIssuesChange={handleIssues} />
+          <ErpConstruction classification={classification} onIssuesChange={handleIssues} onHeightChange={handleHeight} />
+        </div>
+        <div hidden={view !== "isolement"}>
+          <ErpIsolement sharedHeight={height} onIssuesChange={handleIssues} />
         </div>
       </div>
     </div>
