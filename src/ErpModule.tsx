@@ -31,6 +31,14 @@ export function ErpModule() {
   const [view, setView] = usePersistentState<ErpView>("menu.view", "classement");
   const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true, structure: true });
   const saved = useSaveState();
+  // Sur téléphone, les listes d’articles sont repliées au départ pour laisser la place au questionnaire.
+  const [isMobile] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(max-width: 980px)").matches === true);
+  const [mobileOpen, setMobileOpen] = useState<Record<string, boolean>>({});
+  const isOpen = (group: string) => (isMobile ? !!mobileOpen[group] : !!openGroups[group]);
+  const toggleGroup = (group: string) =>
+    isMobile
+      ? setMobileOpen((current) => ({ ...current, [group]: !current[group] }))
+      : setOpenGroups((current) => ({ ...current, [group]: !current[group] }));
 
   const resetAnalysis = () => {
     if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 15) ?")) return;
@@ -80,7 +88,7 @@ export function ErpModule() {
           </button>
 
           {GROUPS.map((group) => {
-            const open = openGroups[group.view];
+            const open = isOpen(group.view);
             const total = group.articles.reduce((sum, article) => sum + (issues[article.id] ?? 0), 0);
             const listId = `erp-nav-${group.view}`;
             return (
@@ -89,7 +97,7 @@ export function ErpModule() {
                   <button
                     type="button"
                     className={`nav-item ${view === group.view ? "active" : ""} ${total ? "has-danger" : ""}`}
-                    onClick={() => { setOpenGroups((current) => ({ ...current, [group.view]: true })); go(group.view); }}
+                    onClick={() => { if (!isMobile) setOpenGroups((current) => ({ ...current, [group.view]: true })); go(group.view); }}
                   >
                     <span className="nav-number">{group.number}</span>
                     <span>
@@ -104,7 +112,7 @@ export function ErpModule() {
                     aria-expanded={open}
                     aria-controls={listId}
                     aria-label={open ? `Replier ${group.subtitle}` : `Déplier ${group.subtitle}`}
-                    onClick={() => setOpenGroups((current) => ({ ...current, [group.view]: !current[group.view] }))}
+                    onClick={() => toggleGroup(group.view)}
                   >
                     <Chevron open={open} />
                   </button>

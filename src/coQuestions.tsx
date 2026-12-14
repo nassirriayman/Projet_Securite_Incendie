@@ -163,6 +163,7 @@ export function QuestionList({
                       key={option}
                       type="button"
                       className={`choice ${value === option ? "selected" : ""}`}
+                      aria-pressed={value === option}
                       onClick={() => onAnswer(question.id, value === option ? undefined : option)}
                     >
                       <span className="choice-dot" />
@@ -178,6 +179,7 @@ export function QuestionList({
                       key={option.value}
                       type="button"
                       className={`choice ${value === option.value ? "selected" : ""}`}
+                      aria-pressed={value === option.value}
                       onClick={() => onAnswer(question.id, value === option.value ? undefined : option.value)}
                     >
                       <span className="choice-dot" />

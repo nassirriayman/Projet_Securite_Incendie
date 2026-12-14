@@ -38,7 +38,12 @@ const TYPE_OPTIONS: Array<{ code: string; label: string }> = [
 const VARIANTS: Record<string, Array<{ value: string; label: string }>> = {
   J: [{ value: "elderly", label: "Personnes âgées" }, { value: "disabled", label: "Personnes handicapées" }],
   L: [{ value: "general", label: "Réunion, conférence, salle polyvalente…" }, { value: "show", label: "Spectacle, projection, cabaret" }],
-  R: [{ value: "other", label: "Enseignement, formation" }, { value: "early", label: "Maternelle, crèche, jardin d’enfants" }, { value: "sleeping", label: "Avec locaux à sommeil" }],
+  R: [
+    { value: "other", label: "Enseignement, formation" },
+    { value: "early", label: "Maternelle, crèche, jardin d’enfants" },
+    { value: "earlyUpper", label: "Maternelle, crèche… sur un seul niveau, en étage" },
+    { value: "sleeping", label: "Avec locaux à sommeil" },
+  ],
   U: [{ value: "without", label: "Sans hébergement" }, { value: "with", label: "Avec hébergement" }],
 };
 
@@ -53,6 +58,7 @@ function thresholdsFor(type: string, variant: string): Thresholds {
     case "P": return { basement: 20, floors: 100, total: 120 };
     case "R":
       if (variant === "early") return { floors: 1, total: 100 };
+      if (variant === "earlyUpper") return { floors: 20, total: 100 };
       if (variant === "sleeping") return { total: 30 };
       return { basement: 100, floors: 100, total: 200 };
     case "U": return { total: variant === "with" ? 20 : 100 };
@@ -112,7 +118,8 @@ export function useGroupement(active: boolean, onClassification?: (classificatio
   /* Chaque exploitation seule */
   const alone = rows.map((row) => {
     const t = thresholdsFor(row.type, row.variant);
-    const reached = reachedThresholds(t, row);
+    // Type J : le seuil de 100 porte sur l’effectif total, personnel compris.
+    const reached = reachedThresholds(t, row.type === "J" ? { ...row, publicCount: row.publicCount + row.staff } : row);
     const invalid = row.basement + row.floors > row.publicCount;
     const category = row.publicCount <= 0 || invalid ? null : reached.length ? categoryFromTotal(row.publicCount + row.staff) : 5;
     return { row, t, reached, invalid, category };
@@ -123,10 +130,24 @@ export function useGroupement(active: boolean, onClassification?: (classificatio
   const publicTotal = sum("publicCount");
   const staffTotal = sum("staff");
   const totals = { publicCount: publicTotal, basement: sum("basement"), floors: sum("floors"), residents: sum("residents") };
-  const kinds = new Set(rows.map((row) => `${row.type}|${row.variant}`));
-  const sameType = kinds.size === 1 && rows.length > 0;
-  const groupThresholds = sameType ? thresholdsFor(rows[0].type, rows[0].variant) : GN2_THRESHOLDS;
-  const groupReached = reachedThresholds(groupThresholds, totals);
+  const sameType = rows.length > 0 && new Set(rows.map((row) => row.type)).size === 1;
+  // Même type mais précisions différentes (ex. L réunion + L spectacle) : on retient le seuil le plus bas de chaque colonne.
+  const minOf = (values: Array<number | undefined>) => {
+    const defined = values.filter((v): v is number => v !== undefined);
+    return defined.length ? Math.min(...defined) : undefined;
+  };
+  const groupThresholds: Thresholds = sameType
+    ? (() => {
+      const all = rows.map((row) => thresholdsFor(row.type, row.variant));
+      return {
+        total: Math.min(...all.map((t) => t.total)),
+        basement: minOf(all.map((t) => t.basement)),
+        floors: minOf(all.map((t) => t.floors)),
+        residents: minOf(all.map((t) => t.residents)),
+      };
+    })()
+    : GN2_THRESHOLDS;
+  const groupReached = reachedThresholds(groupThresholds, sameType && rows[0].type === "J" ? { ...totals, publicCount: publicTotal + staffTotal } : totals);
   const forcedByRow = alone.filter((item) => item.category !== null && item.category <= 4);
   const anyInvalid = alone.some((item) => item.invalid);
   const firstGroup = groupReached.length > 0 || forcedByRow.length > 0;

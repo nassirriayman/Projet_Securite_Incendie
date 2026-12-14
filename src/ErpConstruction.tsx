@@ -152,7 +152,11 @@ export function ErpConstruction({
   const co4Requirement = (() => {
     if (!applicable) return undefined;
     if (category === 4) return "1 façade accessible. Par dérogation à CO 2, elle peut être desservie par une voie de 6 m (chaussée libre de 4 m) ou une impasse de 8 m (chaussée libre de 7 m).";
-    if (!facadeWidths.length) return "renseignez l’effectif : en 1ʳᵉ catégorie, il fixe le nombre de façades accessibles.";
+    if (!facadeWidths.length) {
+      return effectif !== undefined && effectif <= 1500
+        ? `effectif de ${fmt(effectif)} personnes, trop faible pour une 1ʳᵉ catégorie (plus de 1 500 personnes). Vérifiez la catégorie ou l’effectif.`
+        : "renseignez l’effectif : en 1ʳᵉ catégorie, il fixe le nombre de façades accessibles.";
+    }
     const n12 = facadeWidths.filter((w) => w === 12).length;
     const n8 = facadeWidths.filter((w) => w === 8).length;
     const voies = [n12 ? `${n12} voie${n12 > 1 ? "s" : ""} de 12 m` : "", n8 ? `${n8} voie${n8 > 1 ? "s" : ""} de 8 m` : ""].filter(Boolean).join(" et ");

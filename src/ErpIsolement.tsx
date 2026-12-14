@@ -64,7 +64,8 @@ export function ErpIsolement({
   /* ---------- CO 7 : tiers contigus ---------- */
   const co7 = builder("co7");
   let co7DihedralNote: string | undefined;
-  if (lateral === "yes") {
+  // Le degré exigé (2 h ou 3 h) dépend des risques particuliers : on attend la réponse du CO 6.
+  if (lateral === "yes" && riskParticular !== undefined) {
     const wallHours = rp ? 3 : 2;
     co7.yesno(`wall${wallHours}`, "CO 7 § 1", `La paroi d’isolement avec le tiers est-elle coupe-feu ${wallHours} h ?`, {
       expect: "yes", nc: `Paroi d’isolement latéral CF ${wallHours} h exigée.`,
@@ -332,6 +333,7 @@ export function ErpIsolement({
           <Card id="co-7" step="CO 7" kicker="Arrêté du 22 novembre 2004" title="Isolement latéral avec les tiers contigus">
             {lateral === "yes" ? (
               <>
+                {riskParticular === undefined && <p className="co-line warning">Répondez d’abord à la question sur les risques particuliers (CO 6) : elle fixe le degré exigé (2 h ou 3 h).</p>}
                 <QuestionList questions={co7.questions} answers={answers} onAnswer={onAnswer} />
                 {co7DihedralNote && <p className="co-line">{co7DihedralNote}</p>}
               </>
