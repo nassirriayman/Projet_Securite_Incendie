@@ -255,9 +255,6 @@ export function ErpIsolement({
         <h1>Isolement par rapport aux tiers</h1>
         <p>Articles CO 6 à CO 10. Décrivez d’abord le voisinage de l’établissement : seules les questions qui le concernent s’affichent ensuite.</p>
       </header>
-      <p className="co-line warning co-version-note">
-        Une nouvelle version des articles CO 6 à CO 10 s’appliquera à partir du 1ᵉʳ juin 2027. Ce questionnaire suit la version actuellement en vigueur.
-      </p>
 
       <div className="erp-builder-layout">
         <div className="erp-builder-form">
