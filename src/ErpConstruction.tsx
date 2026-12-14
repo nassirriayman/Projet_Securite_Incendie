@@ -518,8 +518,10 @@ export function ErpConstruction({
   if (co3.yesno("blind", "CO 3 § 3", "Une des façades accessibles est-elle aveugle ou à châssis fixes ?") === "yes") {
     co3.number("blindH", "CO 3 § 3", "Hauteur des baies accessibles créées", "m", { test: (v) => v >= 1.8, expected: "1,80 m minimum" }, { nested: true });
     co3.number("blindW", "CO 3 § 3", "Largeur des baies accessibles créées", "m", { test: (v) => v >= 0.9, expected: "0,90 m minimum" }, { nested: true });
-    co3.number("blindMin", "CO 3 § 3", "Plus petit écart entre deux baies d’un même niveau", "m", { test: (v) => v >= 10, expected: "10 m minimum" }, { nested: true });
-    co3.number("blindMax", "CO 3 § 3", "Plus grand écart entre deux baies d’un même niveau", "m", { test: (v) => v <= 20, expected: "20 m maximum" }, { nested: true });
+    co3.number("blindSpacing", "CO 3 § 3", "Écart entre deux baies successives d’un même niveau", "m", {
+      test: (v) => v >= 10 && v <= 20,
+      expected: "entre 10 et 20 m",
+    }, { nested: true, hint: "Si les écarts varient, vérifiez le plus petit et le plus grand." });
     co3.number("blindOffset", "CO 3 § 3", "Décalage horizontal avec les baies des niveaux voisins", "m", { test: (v) => v >= 4, expected: "4 m minimum" }, { nested: true });
     co3.yesno("blindOpen", "CO 3 § 3", "Les panneaux s’ouvrent-ils des deux côtés et sont-ils repérables de l’extérieur ?", { nested: true, expect: "yes", nc: "Panneaux d’obturation à rendre ouvrants et repérables par les secours." });
   }
