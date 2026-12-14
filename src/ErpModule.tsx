@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { ErpWorkspace, type ErpClassification } from "./ErpWorkspace";
 import { CO_ARTICLES, ErpConstruction } from "./ErpConstruction";
 import { ErpIsolement, ISO_ARTICLES } from "./ErpIsolement";
+import { clearErpStorage, usePersistentState, useSaveState } from "./persist";
 
 type ErpView = "classement" | "construction" | "isolement";
 type Article = { id: string; anchor: string; code: string; title: string };
@@ -25,8 +26,15 @@ function Chevron({ open }: { open: boolean }) {
 }
 
 export function ErpModule() {
-  const [view, setView] = useState<ErpView>("classement");
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ construction: true, isolement: true });
+  const [view, setView] = usePersistentState<ErpView>("menu.view", "classement");
+  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true });
+  const saved = useSaveState();
+
+  const resetAnalysis = () => {
+    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 10) ?")) return;
+    clearErpStorage();
+    window.location.reload();
+  };
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
   const [classification, setClassification] = useState<ErpClassification | null>(null);
   const [height, setHeight] = useState<number | undefined>();
@@ -49,7 +57,13 @@ export function ErpModule() {
     <div className="erp-shell">
       <aside className="erp-nav">
         <nav aria-label="Étapes de l’analyse ERP">
-          <p className="nav-label">Analyse ERP</p>
+          <div className="erp-nav-head">
+            <p className="nav-label">Analyse ERP</p>
+            <span className={`save-state ${saved ? "saved" : ""}`} role="status">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
+              {saved ? "Enregistré" : "Enregistrement…"}
+            </span>
+          </div>
 
           <button type="button" className={`nav-item ${view === "classement" ? "active" : ""}`} onClick={() => go("classement")}>
             <span className="nav-number">01</span>
@@ -108,6 +122,10 @@ export function ErpModule() {
             );
           })}
         </nav>
+        <div className="erp-nav-footer">
+          <p>Les réponses sont enregistrées automatiquement dans ce navigateur.</p>
+          <button type="button" onClick={resetAnalysis}>Nouvelle analyse ERP</button>
+        </div>
       </aside>
 
       <div className="erp-shell-content">

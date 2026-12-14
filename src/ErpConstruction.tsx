@@ -33,7 +33,7 @@ export function ErpConstruction({
   onIssuesChange?: (issues: Record<CoSectionId, number>) => void;
   onHeightChange?: (height: number | undefined) => void;
 }) {
-  const [answers, onAnswer] = useAnswers({ cat: "auto" });
+  const [answers, onAnswer] = useAnswers("desserte.answers", { cat: "auto" });
 
   /* ---------- 00 · Catégorie ---------- */
   const base = createBuilder<CoSectionId>("co1", answers);

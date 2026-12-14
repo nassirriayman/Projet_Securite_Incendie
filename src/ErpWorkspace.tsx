@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
+import { usePersistentState } from "./persist";
 
 export type ErpClassification = {
   type: string;
@@ -91,21 +92,21 @@ export function ErpWorkspace({
 }: {
   onClassification?: (classification: ErpClassification) => void;
 } = {}) {
-  const [type, setType] = useState<ErpType>("J");
-  const [values, setValues] = useState<Record<string, number>>({});
-  const [jSubtype, setJSubtype] = useState<JSubtype>("elderly");
-  const [lActivity, setLActivity] = useState<LActivity>("a");
-  const [lMode, setLMode] = useState<LMode>("audience");
-  const [lBasement, setLBasement] = useState(0);
-  const [mMode, setMMode] = useState<MMode>("general");
-  const [mallShops, setMallShops] = useState<MallShop[]>([{ id: 1, surface: 0, level: "lower" }]);
-  const [nDeclared, setNDeclared] = useState(true);
-  const [tMode, setTMode] = useState<TMode>("temporary");
-  const [pMode, setPMode] = useState<PMode>("general");
-  const [uVisitorMode, setUVisitorMode] = useState<UVisitorMode>("standard");
-  const [vMode, setVMode] = useState<VMode>("seats");
-  const [wMode, setWMode] = useState<WMode>("declared");
-  const [xMode, setXMode] = useState<XMode>("omnisports");
+  const [type, setType] = usePersistentState<ErpType>("classement.type", "J");
+  const [values, setValues] = usePersistentState<Record<string, number>>("classement.values", {});
+  const [jSubtype, setJSubtype] = usePersistentState<JSubtype>("classement.jSubtype", "elderly");
+  const [lActivity, setLActivity] = usePersistentState<LActivity>("classement.lActivity", "a");
+  const [lMode, setLMode] = usePersistentState<LMode>("classement.lMode", "audience");
+  const [lBasement, setLBasement] = usePersistentState("classement.lBasement", 0);
+  const [mMode, setMMode] = usePersistentState<MMode>("classement.mMode", "general");
+  const [mallShops, setMallShops] = usePersistentState<MallShop[]>("classement.mallShops", [{ id: 1, surface: 0, level: "lower" }]);
+  const [nDeclared, setNDeclared] = usePersistentState("classement.nDeclared", true);
+  const [tMode, setTMode] = usePersistentState<TMode>("classement.tMode", "temporary");
+  const [pMode, setPMode] = usePersistentState<PMode>("classement.pMode", "general");
+  const [uVisitorMode, setUVisitorMode] = usePersistentState<UVisitorMode>("classement.uVisitorMode", "standard");
+  const [vMode, setVMode] = usePersistentState<VMode>("classement.vMode", "seats");
+  const [wMode, setWMode] = usePersistentState<WMode>("classement.wMode", "declared");
+  const [xMode, setXMode] = usePersistentState<XMode>("classement.xMode", "omnisports");
 
   const value = (key: string) => values[key] ?? 0;
   const setValue = (key: string, next: number) =>

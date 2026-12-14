@@ -23,7 +23,7 @@ export function ErpIsolement({
   sharedHeight?: number;
   onIssuesChange?: (issues: Record<IsoSectionId, number>) => void;
 }) {
-  const [answers, onAnswer] = useAnswers();
+  const [answers, onAnswer] = useAnswers("isolement.answers");
   const builder = (section: IsoSectionId) => createBuilder<IsoSectionId>(section, answers);
 
   /* ---------- CO 6 : situation de l’établissement ---------- */

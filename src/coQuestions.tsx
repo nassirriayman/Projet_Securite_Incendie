@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { usePersistentState } from "./persist";
 
 /* ------------------------------------------------------------------ */
 /*  Moteur de questions partagé par les parties ERP (CO 1 à CO 10…)    */
@@ -35,9 +36,9 @@ export type QuestionOptions<S extends string> = { hint?: string; nested?: boolea
 
 export const fmt = (value: number) => value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
 
-/** Réponses du questionnaire : un clic sur la réponse déjà choisie l’efface. */
-export function useAnswers(initial: Record<string, Answer> = {}) {
-  const [answers, setAnswers] = useState<Record<string, Answer>>(initial);
+/** Réponses du questionnaire, enregistrées automatiquement. Un clic sur la réponse déjà choisie l’efface. */
+export function useAnswers(storageKey: string, initial: Record<string, Answer> = {}) {
+  const [answers, setAnswers] = usePersistentState<Record<string, Answer>>(storageKey, initial);
   const onAnswer = (id: string, value: Answer) =>
     setAnswers((current) => {
       const next = { ...current };
