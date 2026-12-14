@@ -38,10 +38,12 @@ export function ErpModule() {
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
   const [classification, setClassification] = useState<ErpClassification | null>(null);
   const [height, setHeight] = useState<number | undefined>();
+  const [category, setCategory] = useState<number | undefined>();
   const [issues, setIssues] = useState<Record<string, number>>({});
 
   const handleClassification = useCallback((next: ErpClassification) => setClassification(next), []);
   const handleHeight = useCallback((next: number | undefined) => setHeight(next), []);
+  const handleCategory = useCallback((next: number | undefined) => setCategory(next), []);
   const handleIssues = useCallback((next: Record<string, number>) => setIssues((current) => ({ ...current, ...next })), []);
 
   const go = (next: ErpView, anchor?: string) => {
@@ -133,10 +135,10 @@ export function ErpModule() {
           <ErpWorkspace onClassification={handleClassification} />
         </div>
         <div hidden={view !== "construction"}>
-          <ErpConstruction classification={classification} onIssuesChange={handleIssues} onHeightChange={handleHeight} />
+          <ErpConstruction classification={classification} onIssuesChange={handleIssues} onHeightChange={handleHeight} onCategoryChange={handleCategory} />
         </div>
         <div hidden={view !== "isolement"}>
-          <ErpIsolement sharedHeight={height} onIssuesChange={handleIssues} />
+          <ErpIsolement sharedHeight={height} sharedCategory={category !== undefined && category <= 4 ? category : undefined} onIssuesChange={handleIssues} />
         </div>
       </div>
     </div>

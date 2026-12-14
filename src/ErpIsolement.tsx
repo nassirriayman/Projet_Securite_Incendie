@@ -17,10 +17,13 @@ export const ISO_ARTICLES: Array<{ id: IsoSectionId; anchor: string; code: strin
 
 export function ErpIsolement({
   sharedHeight,
+  sharedCategory,
   onIssuesChange,
 }: {
   /** Hauteur saisie dans la partie 02 (CO 1) : reprise automatiquement. */
   sharedHeight?: number;
+  /** Catégorie (1 à 4) retenue dans la partie 02 : reprise automatiquement. */
+  sharedCategory?: number;
   onIssuesChange?: (issues: Record<IsoSectionId, number>) => void;
 }) {
   const [answers, onAnswer] = useAnswers("isolement.answers");
@@ -191,30 +194,80 @@ export function ErpIsolement({
   /* ---------- CO 10 : franchissement ---------- */
   const co10 = builder("co10");
   if (lateral === "yes") {
-    if (co10.yesno("crossWall", "CO 10 § 1", "La paroi d’isolement avec le tiers est-elle franchie (porte, sas, intercommunication) ?") === "yes") {
-      co10.yesno("wallAllowed", "CO 10 § 1", "Ce franchissement est-il prévu par le règlement, ou autorisé après avis de la commission de sécurité ?", {
-        nested: true, expect: "yes", nc: "Franchissement interdit sans base réglementaire ni avis de la commission.",
+    if (co10.yesno("crossWall", "CO 10 § 1", "La paroi d’isolement avec le tiers est-elle franchie (porte, sas, intercommunication) ?", {
+      hint: "Si oui, indiquez ensuite à quoi sert chaque franchissement : les règles dépendent de l’usage.",
+    }) === "yes") {
+      /* Usage 1 : évacuation du public par un dégagement commun (CO 35 § 5 et CO 41 § 2) */
+      const evac = co10.yesno("crossEvac", "CO 35 § 5", "Le public évacue-t-il par ce franchissement, dans un dégagement commun avec le tiers ?", {
+        hint: "Exemple : une sortie qui donne dans le couloir ou l’escalier de l’immeuble voisin.",
       });
-      const special = co10.yesno("wallSpecial", "CO 10 § 1", "Relève-t-il d’un cas des articles CO 29 § 2, CO 35 § 5 ou CO 41 § 2 ?", {
-        nested: true, hint: "Ces cas admettent un dispositif CF ½ h au lieu de 2 h.",
+      if (evac === "yes") {
+        const localCategory = sharedCategory === undefined
+          ? co10.choice("evacCategory", "CO 35 § 5", "Catégorie de l’établissement", [
+            { value: "1", label: "1ʳᵉ" }, { value: "2", label: "2ᵉ" }, { value: "3", label: "3ᵉ" }, { value: "4", label: "4ᵉ" },
+          ], { nested: true, hint: "Non reprise de la partie 02 : à préciser ici." })
+          : undefined;
+        const category = sharedCategory ?? (localCategory ? Number(localCategory) : undefined);
+        let accessory: "yes" | "no" | undefined;
+        if (category !== undefined && category <= 3) {
+          accessory = co10.yesno("evacAccessory", "CO 35 § 5", "Ce dégagement est-il un dégagement accessoire ?", {
+            nested: true, expect: "yes",
+            nc: "En 1ʳᵉ, 2ᵉ et 3ᵉ catégorie, seul un dégagement accessoire peut être commun avec un tiers.",
+            hint: "Dégagement accessoire : sortie ou escalier demandé par la commission de sécurité en plus des dégagements normaux, quand ceux-ci ne peuvent pas être bien répartis (CO 41 § 1).",
+          });
+        }
+        if (category === 4) {
+          co10.yesno("evacRisk", "CO 35 § 5", "Le dégagement commun dessert-il des locaux du tiers à risques particuliers ?", {
+            nested: true, expect: "no",
+            nc: "En 4ᵉ catégorie, le dégagement commun ne doit pas desservir de locaux tiers à risques particuliers.",
+          });
+        }
+        if (category !== undefined) {
+          co10.yesno("evacDoor", category <= 3 ? "CO 35 § 5 · CO 41 § 2" : "CO 35 § 5", "La traversée de la paroi se fait-elle par un bloc-porte CF ½ h muni d’un ferme-porte ?", {
+            nested: true, expect: "yes", nc: "Bloc-porte CF ½ h muni d’un ferme-porte exigé.",
+          });
+        }
+        if (accessory === "yes" && co10.yesno("evacProperty", "CO 41 § 2", "Ce dégagement passe-t-il sur une propriété appartenant au tiers ?", { nested: true }) === "yes") {
+          co10.yesno("evacDeed", "CO 41 § 2", "L’exploitant a-t-il un accord contractuel sous forme d’acte authentique (signé devant notaire) ?", {
+            nested: true, expect: "yes", nc: "L’exploitant doit justifier d’un accord contractuel sous forme d’acte authentique.",
+          });
+        }
+      }
+
+      /* Usage 2 : logements du personnel (CO 29 § 2) */
+      const staff = co10.yesno("crossStaff", "CO 29 § 2", "Le franchissement dessert-il des logements du personnel, par des dégagements communs avec le tiers ?", {
+        hint: "Exemple : le logement du gardien, accessible par la cage d’escalier de l’immeuble.",
       });
-      if (special) {
-        const rating = special === "yes" ? "½ h" : "2 h";
-        co10.yesno(`wallRating${rating}`, "CO 10 § 1", `Le dispositif de franchissement est-il coupe-feu ${rating} ?`, {
-          nested: true, expect: "yes", nc: `Dispositif de franchissement CF ${rating} exigé.`,
+      if (staff === "yes") {
+        co10.yesno("staffDoor", "CO 29 § 2", "Le bloc-porte est-il CF ½ h et muni d’un ferme-porte ?", {
+          nested: true, expect: "yes",
+          nc: "Bloc-porte CF ½ h muni d’un ferme-porte exigé (atténuations possibles seulement après avis de la commission de sécurité).",
         });
       }
-      co10.yesno("wallCloser", "CO 10 § 1", "Ses portes ont-elles un ferme-porte ou une fermeture automatique ?", {
-        nested: true, expect: "yes", nc: "Ferme-porte ou fermeture automatique exigés.",
-      });
-      if (co10.yesno("wallEvac", "CO 10 § 1", "Sert-il de dégagement d’évacuation du public ?", { nested: true, okNo: "Conforme" }) === "yes") {
-        co10.yesno("wallEvacCase", "CO 10 § 1", "Est-ce un des cas prévus par CO 35 § 5 ou CO 41 § 2 ?", {
-          nested: true, expect: "yes", nc: "Le dispositif de franchissement ne peut pas servir à l’évacuation du public.",
+
+      /* Usage 3 : toute autre communication (règle générale du CO 10 § 1) */
+      const other = co10.yesno("crossOther", "CO 10 § 1", "Existe-t-il une autre communication avec le tiers (accès de service, livraisons, local technique…) ?");
+      if (other === "yes") {
+        co10.yesno("otherAllowed", "CO 10 § 1", "Est-elle prévue par le règlement, ou autorisée après avis de la commission de sécurité ?", {
+          nested: true, expect: "yes", nc: "Franchissement interdit sans base réglementaire ni avis de la commission.",
+        });
+        co10.yesno("otherRating", "CO 10 § 1", "Le dispositif de franchissement est-il coupe-feu 2 h ?", {
+          nested: true, expect: "yes", nc: "Dispositif de franchissement CF 2 h exigé.", hint: "Équivalent européen : EI 120.",
+        });
+        co10.yesno("otherCloser", "CO 10 § 1", "Ses portes ont-elles un ferme-porte ou une fermeture automatique ?", {
+          nested: true, expect: "yes", nc: "Ferme-porte ou fermeture automatique exigés.",
+        });
+        co10.yesno("otherEvac", "CO 10 § 1", "Cette communication sert-elle aussi à l’évacuation du public ?", {
+          nested: true, expect: "no",
+          nc: "Interdit : seul un dégagement commun prévu par CO 35 § 5 ou CO 41 § 2 peut servir à l’évacuation. Répondez alors Oui à la première question d’usage.",
         });
       }
-      co10.yesno("wallMaintenance", "CO 10 § 1", "Sa maintenance est-elle à la charge de l’exploitant de l’ERP ?", {
-        nested: true, expect: "yes", nc: "La maintenance doit relever de l’exploitant de l’ERP.",
-      });
+
+      if (evac === "yes" || staff === "yes" || other === "yes") {
+        co10.yesno("wallMaintenance", "CO 10 § 1", "La maintenance des dispositifs de franchissement est-elle à la charge de l’exploitant de l’ERP ?", {
+          expect: "yes", nc: "La maintenance doit relever de l’exploitant de l’ERP.",
+        });
+      }
     }
   }
   if (facing === "yes") {

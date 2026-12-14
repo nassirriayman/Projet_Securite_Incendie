@@ -28,10 +28,12 @@ export function ErpConstruction({
   classification,
   onIssuesChange,
   onHeightChange,
+  onCategoryChange,
 }: {
   classification: ErpClassification | null;
   onIssuesChange?: (issues: Record<CoSectionId, number>) => void;
   onHeightChange?: (height: number | undefined) => void;
+  onCategoryChange?: (category: number | undefined) => void;
 }) {
   const [answers, onAnswer] = useAnswers("desserte.answers", { cat: "auto" });
 
@@ -335,6 +337,9 @@ export function ErpConstruction({
   useEffect(() => {
     onHeightChange?.(height);
   }, [height, onHeightChange]);
+  useEffect(() => {
+    onCategoryChange?.(category ?? undefined);
+  }, [category, onCategoryChange]);
 
   const facadeOf = (id: string) => {
     const match = /^f(\d+)\./.exec(id);
