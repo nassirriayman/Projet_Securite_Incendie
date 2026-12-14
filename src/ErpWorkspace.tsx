@@ -1,4 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+export type ErpClassification = {
+  type: string;
+  category: 1 | 2 | 3 | 4 | 5 | null;
+  total: number;
+};
+
+const categoryFromTotal = (total: number): 1 | 2 | 3 | 4 =>
+  total > 1500 ? 1 : total >= 701 ? 2 : total >= 301 ? 3 : 4;
 
 type ErpType = "J" | "L" | "M" | "N" | "O" | "P" | "R" | "S" | "T" | "U" | "V" | "W" | "X" | "Y";
 type JSubtype = "elderly" | "disabled";
@@ -77,7 +86,11 @@ function NumberField({
   );
 }
 
-export function ErpWorkspace() {
+export function ErpWorkspace({
+  onClassification,
+}: {
+  onClassification?: (classification: ErpClassification) => void;
+} = {}) {
   const [type, setType] = useState<ErpType>("J");
   const [values, setValues] = useState<Record<string, number>>({});
   const [jSubtype, setJSubtype] = useState<JSubtype>("elderly");
@@ -388,6 +401,17 @@ export function ErpWorkspace() {
       : calculation.total >= lTotalThreshold
         ? `Premier groupe atteint par le seuil de ${lTotalThreshold} personnes au total. La catégorie est calculée sur ${lClassificationTotal} personnes, personnel compris.`
         : `Premier groupe atteint par le seuil de ${lBasementThreshold} personnes en sous-sol. La catégorie est calculée sur ${lClassificationTotal} personnes, personnel compris.`;
+
+  // Classement transmis aux autres parties de l’analyse ERP (articles CO…)
+  const jCategoryNumber = !jFirstGroup ? 5 : categoryFromTotal(calculation.total);
+  const lCategoryNumber = lBasementInvalid ? null : !lThresholdReached ? 5 : categoryFromTotal(lClassificationTotal);
+  const classifiedCategory =
+    calculation.total <= 0 ? null : type === "J" ? jCategoryNumber : type === "L" ? lCategoryNumber : null;
+  const classifiedTotal = type === "L" ? lClassificationTotal : calculation.total;
+
+  useEffect(() => {
+    onClassification?.({ type, category: classifiedCategory, total: classifiedTotal });
+  }, [onClassification, type, classifiedCategory, classifiedTotal]);
 
   return (
     <section className="erp-builder">
