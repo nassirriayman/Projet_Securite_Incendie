@@ -417,7 +417,7 @@ export function ErpConstruction({
         { test: (v) => v >= roadwayMin, expected: `${fmt(roadwayMin)} m minimum` });
       f.yesno(`${p}structure`, "CO 2 § 1", "La voie supporte-t-elle un engin de 160 kN et 80 N/cm² au poinçonnement ?", {
         expect: "yes", nc: "Force portante ou résistance au poinçonnement non justifiée.",
-        hint: "90 kN au plus par essieu, essieux distants de 3,60 m ; poinçonnement sur 0,20 m². À demander au bureau d’études VRD.",
+        hint: "90 kN au plus par essieu, essieux distants de 3,60 m ; poinçonnement sur 0,20 m².",
       });
       if (f.yesno(`${p}bends`, "CO 2 § 1", "La voie comporte-t-elle des virages ?") === "yes") {
         const radius = f.number(`${p}radius`, "CO 2 § 1", "Rayon intérieur du virage le plus serré", "m", { test: (v) => v >= 11, expected: "11 m minimum" }, { nested: true });
