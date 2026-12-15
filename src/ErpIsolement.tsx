@@ -27,7 +27,7 @@ export function ErpIsolement({
   sharedCategory?: number;
   onIssuesChange?: (issues: Record<IsoSectionId, number>) => void;
   /** Tiers superposé et degré du plancher d’isolement (CO 9), transmis à la partie 04. */
-  onStackedChange?: (info: { stacked?: "yes" | "no"; floorHours?: number }) => void;
+  onStackedChange?: (info: { stacked?: "yes" | "no"; floorHours?: number; lateral?: "yes" | "no" }) => void;
 }) {
   const [answers, onAnswer] = useAnswers("isolement.answers");
   const builder = (section: IsoSectionId) => createBuilder<IsoSectionId>(section, answers);
@@ -304,10 +304,10 @@ export function ErpIsolement({
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
-  const stackedKey = JSON.stringify({ stacked: stacked ?? null, floorHours: co9Hours ?? null });
+  const stackedKey = JSON.stringify({ stacked: stacked ?? null, floorHours: co9Hours ?? null, lateral: lateral ?? null });
   useEffect(() => {
-    const info = JSON.parse(stackedKey) as { stacked: "yes" | "no" | null; floorHours: number | null };
-    onStackedChange?.({ stacked: info.stacked ?? undefined, floorHours: info.floorHours ?? undefined });
+    const info = JSON.parse(stackedKey) as { stacked: "yes" | "no" | null; floorHours: number | null; lateral: "yes" | "no" | null };
+    onStackedChange?.({ stacked: info.stacked ?? undefined, floorHours: info.floorHours ?? undefined, lateral: info.lateral ?? undefined });
   }, [stackedKey, onStackedChange]);
 
   const notConcerned = (text: string) => <p className="co-line">{text}</p>;

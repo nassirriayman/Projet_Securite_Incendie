@@ -21,7 +21,7 @@ const allOf = (...conditions: Array<boolean | undefined>) =>
   conditions.some((c) => c === false) ? false : conditions.some((c) => c === undefined) ? undefined : true;
 const is = (value: string | undefined, expected: string) => (value === undefined ? undefined : value === expected);
 
-export type StackedInfo = { stacked?: "yes" | "no"; floorHours?: number };
+export type StackedInfo = { stacked?: "yes" | "no"; floorHours?: number; lateral?: "yes" | "no" };
 
 export function ErpStructure({
   sharedCategory,

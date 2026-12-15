@@ -3,15 +3,17 @@ import { ErpWorkspace, type ErpClassification } from "./ErpWorkspace";
 import { CO_ARTICLES, ErpConstruction } from "./ErpConstruction";
 import { ErpIsolement, ISO_ARTICLES } from "./ErpIsolement";
 import { ErpStructure, STRUCT_ARTICLES, type StackedInfo } from "./ErpStructure";
+import { ErpCouverture, ROOF_ARTICLES } from "./ErpCouverture";
 import { clearErpStorage, usePersistentState, useSaveState } from "./persist";
 
-type ErpView = "classement" | "construction" | "isolement" | "structure";
+type ErpView = "classement" | "construction" | "isolement" | "structure" | "couverture";
 type Article = { id: string; anchor: string; code: string; title: string };
 
 const GROUPS: Array<{ view: Exclude<ErpView, "classement">; number: string; title: string; subtitle: string; articles: Article[] }> = [
   { view: "construction", number: "02", title: "Desserte et façades", subtitle: "Articles CO 1 à CO 5", articles: CO_ARTICLES },
   { view: "isolement", number: "03", title: "Isolement / tiers", subtitle: "Articles CO 6 à CO 10", articles: ISO_ARTICLES },
   { view: "structure", number: "04", title: "Résistance au feu", subtitle: "Articles CO 11 à CO 14", articles: STRUCT_ARTICLES },
+  { view: "couverture", number: "05", title: "Couvertures", subtitle: "Articles CO 16 à CO 18", articles: ROOF_ARTICLES },
 ];
 
 const categoryText = (classification: ErpClassification | null) => {
@@ -29,7 +31,7 @@ function Chevron({ open }: { open: boolean }) {
 
 export function ErpModule() {
   const [view, setView] = usePersistentState<ErpView>("menu.view", "classement");
-  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true, structure: true });
+  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true, structure: true, couverture: true });
   const saved = useSaveState();
   // Sur téléphone, les listes d’articles sont repliées au départ pour laisser la place au questionnaire.
   const [isMobile] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(max-width: 980px)").matches === true);
@@ -41,7 +43,7 @@ export function ErpModule() {
       : setOpenGroups((current) => ({ ...current, [group]: !current[group] }));
 
   const resetAnalysis = () => {
-    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 14) ?")) return;
+    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 18) ?")) return;
     clearErpStorage();
     window.location.reload();
   };
@@ -154,6 +156,9 @@ export function ErpModule() {
         </div>
         <div hidden={view !== "structure"}>
           <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onIssuesChange={handleIssues} />
+        </div>
+        <div hidden={view !== "couverture"}>
+          <ErpCouverture sharedCategory={category} sharedLateral={stackedInfo.lateral} onIssuesChange={handleIssues} />
         </div>
       </div>
     </div>
