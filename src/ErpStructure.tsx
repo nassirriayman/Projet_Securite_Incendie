@@ -4,15 +4,14 @@ import {
   type Question,
 } from "./coQuestions";
 
-export type StructSectionId = "co11" | "co12" | "co13" | "co14" | "co15";
-const STRUCT_SECTIONS: StructSectionId[] = ["co11", "co12", "co13", "co14", "co15"];
+export type StructSectionId = "co11" | "co12" | "co13" | "co14";
+const STRUCT_SECTIONS: StructSectionId[] = ["co11", "co12", "co13", "co14"];
 
 export const STRUCT_ARTICLES: Array<{ id: StructSectionId; anchor: string; code: string; title: string }> = [
   { id: "co11", anchor: "co-11", code: "CO 11", title: "Définitions et niveaux" },
   { id: "co12", anchor: "co-12", code: "CO 12", title: "Résistance au feu exigée" },
   { id: "co13", anchor: "co-13", code: "CO 13", title: "Cas particuliers" },
   { id: "co14", anchor: "co-14", code: "CO 14", title: "Dispense : rez-de-chaussée" },
-  { id: "co15", anchor: "co-15", code: "CO 15", title: "Dispense : 3 niveaux au plus" },
 ];
 
 const hoursLabel = (hours: number) => (hours === 0.5 ? "½ h" : hours === 1.5 ? "1 h 30" : `${hours} h`);
@@ -70,9 +69,7 @@ export function ErpStructure({
 
   let occupation: string | undefined;
   let hasFloors: string | undefined;
-  let floors: number | undefined;
   let hasBasement: string | undefined;
-  let basements: number | undefined;
   let topHeight: number | undefined;
   let singleLevel: string | undefined;
   let levelSpan: number | undefined;
@@ -87,18 +84,12 @@ export function ErpStructure({
     if (occupation === "whole") {
       hasFloors = co12.yesno("hasFloors", "CO 12 § 1", "Le bâtiment a-t-il un ou plusieurs étages ?");
       if (hasFloors === "yes") {
-        floors = co12.number("floors", "CO 12 § 1", "Nombre d’étages", "étage(s)", undefined, {
-          nested: true, hint: "Sans compter le rez-de-chaussée, ni une mezzanine de 50 % ou moins (CO 11).",
-        });
         topHeight = co12.number("topHeight", "CO 12 § 1", "Hauteur du plancher bas du niveau le plus haut", "m", undefined, {
           nested: true,
           hint: `Niveau le plus haut du bâtiment, même s’il n’est pas ouvert au public.${sharedPublicHeight !== undefined ? ` Pour mémoire, partie 02 : dernier niveau accessible au public à ${fmt(sharedPublicHeight)} m.` : ""}`,
         });
       }
       hasBasement = co12.yesno("hasBasement", "CO 12 § 1", "Le bâtiment a-t-il un ou plusieurs sous-sols ?");
-      if (hasBasement === "yes") {
-        basements = co12.number("basements", "CO 12 § 1", "Nombre de sous-sols", "niveau(x)", undefined, { nested: true });
-      }
     }
     if (occupation === "part") {
       singleLevel = co12.yesno("singleLevel", "CO 12 § 1", "L’établissement est-il sur un seul niveau ?");
@@ -193,51 +184,11 @@ export function ErpStructure({
     co14Dispense = allOf(is(materials, "yes"), roofOk, basementOk, is(waitingInside, "no"), outsideOk);
   }
 
-  /* ---------- CO 15 : dispense des bâtiments à 3 niveaux au plus ---------- */
-  const co15 = builder("co15");
-  const levels = occupation === "whole" && hasFloors !== undefined && hasBasement !== undefined
-    && (hasFloors === "no" || floors !== undefined) && (hasBasement === "no" || basements !== undefined)
-    ? 1 + (floors ?? 0) + (basements ?? 0)
-    : undefined;
-  const lastFloorHeight = hasFloors === "no" ? 0 : topHeight;
-  const co15Reasons: string[] = [];
-  if (occupation === "part") co15Reasons.push("l’établissement n’occupe pas tout le bâtiment");
-  if (category !== undefined && category !== 3 && category !== 4) co15Reasons.push("l’établissement n’est pas de 3ᵉ ou 4ᵉ catégorie");
-  if (levels !== undefined && levels > 3) co15Reasons.push(`le bâtiment a ${levels} niveaux (3 au plus)`);
-  if (lastFloorHeight !== undefined && lastFloorHeight >= 8) co15Reasons.push("le plancher bas du dernier niveau est à 8 m ou plus");
-  const co15Known = occupation !== undefined && category !== undefined && (occupation === "part" || (levels !== undefined && lastFloorHeight !== undefined));
-  const co15Eligible = !notApplicable && co15Known && co15Reasons.length === 0;
-  let co15Dispense: boolean | undefined;
-  const fail15 = "Condition non remplie : la dispense du CO 15 n’est pas possible.";
-  if (co15Eligible) {
-    const sleepRisk = co15.yesno("sleepRisk", "CO 15", "Le bâtiment comporte-t-il des locaux à sommeil ou des locaux à risques importants ?", { okNo: "Condition remplie", infoYes: fail15 });
-    const materials = co15.yesno("materials", "CO 15", "Les matériaux de construction et les aménagements immobiliers sont-ils incombustibles (hors portes, fenêtres et revêtements) ?", { okYes: "Condition remplie", infoNo: fail15 });
-    const facade = co15.yesno("facade", "CO 15", "Les panneaux de remplissage de façade et les isolants thermiques sont-ils classés M0 ou M1 ?", { okYes: "Condition remplie", infoNo: fail15 });
-    const alarm = co15.yesno("alarm", "CO 15", "L’établissement a-t-il un équipement d’alarme de type 2a ou 2b ?", { okYes: "Condition remplie", infoNo: fail15 });
-    let basementPublic15: string | undefined = "no";
-    if ((basements ?? 0) > 0) {
-      basementPublic15 = co15.yesno("basementPublic", "CO 15", "Le sous-sol est-il accessible au public ?");
-    }
-    let ssiOk: boolean | undefined = true;
-    if ((floors ?? 0) >= 2 || basementPublic15 === "yes") {
-      ssiOk = is(co15.yesno("ssiA", "CO 15", "Le bâtiment a-t-il un système de sécurité incendie (SSI) de catégorie A ?", {
-        okYes: "Condition remplie", infoNo: fail15,
-        hint: "Exigé ici car le bâtiment a deux étages ou un sous-sol accessible au public.",
-      }), "yes");
-    } else if (basementPublic15 === undefined) {
-      ssiOk = undefined;
-    }
-    const wheelchairs = co15.yesno("wheelchairs", "CO 15", "L’effectif de personnes en fauteuil roulant dépasse-t-il les pourcentages fixés à l’article GN 8 § 1 ?", {
-      okNo: "Condition remplie", infoYes: "Dispense impossible : elle ne s’applique pas au-delà des pourcentages du GN 8 § 1.",
-    });
-    co15Dispense = allOf(is(sleepRisk, "no"), is(materials, "yes"), is(facade, "yes"), is(alarm, "yes"), ssiOk, is(wheelchairs, "no"));
-  }
-
-  const dispensedBy = co15Dispense ? "CO 15" : co14Dispense ? "CO 14" : undefined;
+  const dispensedBy = co14Dispense ? "CO 14" : undefined;
 
   /* ---------- CO 12 : vérification de la structure et des planchers ---------- */
   const structureHours = baseHours === undefined ? undefined : dispensedBy ? 0 : baseHours;
-  const checkFloors = baseHours !== undefined && dispensedBy !== "CO 15"
+  const checkFloors = baseHours !== undefined
     && !(occupation === "whole" && row === "rdc")
     && !(dispensedBy === "CO 14" && hasBasement !== "yes");
   if (structureHours !== undefined && structureHours > 0) {
@@ -355,7 +306,7 @@ export function ErpStructure({
   }
 
   /* ---------- Synthèse ---------- */
-  const all: Question<StructSectionId>[] = [...co11.questions, ...co12.questions, ...co13.questions, ...co14.questions, ...co15.questions];
+  const all: Question<StructSectionId>[] = [...co11.questions, ...co12.questions, ...co13.questions, ...co14.questions];
   const issuesKey = JSON.stringify(countIssues(STRUCT_SECTIONS, all));
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
@@ -366,10 +317,9 @@ export function ErpStructure({
     if (row === "igh") return "Plancher bas du niveau le plus haut à plus de 28 m : le bâtiment est un immeuble de grande hauteur (IGH), hors du champ de ce tableau.";
     if (baseHours === undefined) return undefined;
     const base = `structure SF ${hoursLabel(baseHours)}, planchers CF ${hoursLabel(baseHours)}`;
-    if (dispensedBy === "CO 15") return `Tableau du CO 12 : ${base}. Dispense obtenue au CO 15 : aucune exigence de résistance au feu pour la structure.`;
     if (dispensedBy === "CO 14") return `Tableau du CO 12 : ${base}. Dispense obtenue au CO 14 : aucune exigence de stabilité au feu pour la structure.`;
-    const pending = [co14Eligible && co14Dispense === undefined ? "CO 14" : "", co15Eligible && co15Dispense === undefined ? "CO 15" : ""].filter(Boolean);
-    return `${base.charAt(0).toUpperCase()}${base.slice(1)}.${pending.length ? ` Une dispense est peut-être possible (${pending.join(" et ")}) : répondez aux questions plus bas.` : ""}`;
+    const pending = co14Eligible && co14Dispense === undefined;
+    return `${base.charAt(0).toUpperCase()}${base.slice(1)}.${pending ? " Une dispense est peut-être possible (CO 14) : répondez aux questions plus bas." : ""}`;
   })();
   const exactlyEight = occupation === "whole" && topHeight === 8;
 
@@ -385,7 +335,7 @@ export function ErpStructure({
       <header className="erp-builder-heading">
         <span>Dispositions constructives · 1ᵉʳ groupe</span>
         <h1>Résistance au feu des structures</h1>
-        <p>Articles CO 11 à CO 15. Le CO 12 donne l’exigence, les CO 14 et CO 15 peuvent en dispenser, le CO 13 traite les cas particuliers.</p>
+        <p>Articles CO 11 à CO 14. Le CO 12 donne l’exigence, le CO 14 peut en dispenser, le CO 13 traite les cas particuliers.</p>
       </header>
 
       <div className="erp-builder-layout">
@@ -428,24 +378,10 @@ export function ErpStructure({
             {statusLine(co14Dispense, "CO 14", co14Eligible, "Non applicable : la dispense du CO 14 vise uniquement les bâtiments en rez-de-chaussée, sans étage.")}
           </Card>
 
-          <Card id="co-15" step="CO 15" kicker="Trois niveaux au plus" title="Dispense : bâtiments à 3 niveaux au plus">
-            {co15Eligible && (
-              <>
-                <p className="co-line">Conditions vérifiées automatiquement : plancher bas du dernier niveau à moins de 8 m, 3ᵉ ou 4ᵉ catégorie, tout le bâtiment, {levels} niveau{(levels ?? 0) > 1 ? "x" : ""}.</p>
-                <QuestionList questions={co15.questions} answers={answers} onAnswer={onAnswer} />
-                <p className="co-line">Les escaliers n’ont pas besoin d’être protégés (atténuation du CO 52 § 3 a) si la distribution intérieure respecte le CO 24 § 1.</p>
-                <p className="co-line">En pratique, toutes ces conditions sont très rarement réunies en même temps (notamment les matériaux incombustibles) : la dispense du CO 15 s’obtient rarement.</p>
-              </>
-            )}
-            {statusLine(co15Dispense, "CO 15", co15Eligible,
-              co15Reasons.length
-                ? `Non applicable : ${co15Reasons.join(", ")}.`
-                : "Répondez d’abord aux questions du CO 12 (occupation, étages, sous-sols, hauteur).")}
-          </Card>
         </div>
 
         <SummaryAside
-          kicker="CO 11 à CO 15 · Synthèse"
+          kicker="CO 11 à CO 14 · Synthèse"
           active={!notApplicable}
           questions={all}
           answers={answers}
@@ -454,7 +390,7 @@ export function ErpStructure({
             ["Catégorie", category ? (category === 1 ? "1ʳᵉ" : `${category}ᵉ`) : "—"],
             ["Occupation", occupation === "whole" ? "Tout le bâtiment" : occupation === "part" ? "Partielle" : "—"],
             ["Structure", structureHours === undefined ? "—" : structureHours === 0 ? `Dispensée (${dispensedBy})` : `SF ${hoursLabel(structureHours)}`],
-            ["Planchers", baseHours === undefined ? "—" : dispensedBy === "CO 15" ? "Dispensés (CO 15)" : `CF ${hoursLabel(baseHours)}`],
+            ["Planchers", baseHours === undefined ? "—" : `CF ${hoursLabel(baseHours)}`],
           ]}
         />
       </div>

@@ -11,7 +11,7 @@ type Article = { id: string; anchor: string; code: string; title: string };
 const GROUPS: Array<{ view: Exclude<ErpView, "classement">; number: string; title: string; subtitle: string; articles: Article[] }> = [
   { view: "construction", number: "02", title: "Desserte et façades", subtitle: "Articles CO 1 à CO 5", articles: CO_ARTICLES },
   { view: "isolement", number: "03", title: "Isolement / tiers", subtitle: "Articles CO 6 à CO 10", articles: ISO_ARTICLES },
-  { view: "structure", number: "04", title: "Résistance au feu", subtitle: "Articles CO 11 à CO 15", articles: STRUCT_ARTICLES },
+  { view: "structure", number: "04", title: "Résistance au feu", subtitle: "Articles CO 11 à CO 14", articles: STRUCT_ARTICLES },
 ];
 
 const categoryText = (classification: ErpClassification | null) => {
@@ -41,7 +41,7 @@ export function ErpModule() {
       : setOpenGroups((current) => ({ ...current, [group]: !current[group] }));
 
   const resetAnalysis = () => {
-    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 15) ?")) return;
+    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 14) ?")) return;
     clearErpStorage();
     window.location.reload();
   };
