@@ -292,9 +292,18 @@ export function ErpStructure({
     if (co13.yesno("riskLocals", "CO 13 § 1", "Des éléments principaux de structure traversent-ils des locaux à risques particuliers d’incendie ?", {
       hint: "Exemple : un poteau qui traverse une chaufferie ou une réserve de produits inflammables.",
     }) === "yes") {
-      co13.yesno("riskLocalsStability", "CO 13 § 1", "Dans la hauteur de ces locaux, sont-ils stables au feu aussi longtemps que le plancher d’isolement qu’ils portent est coupe-feu ?", {
-        nested: true, expect: "yes", nc: "Dans la hauteur du local à risques, la stabilité au feu doit égaler le degré coupe-feu du plancher d’isolement supporté.",
+      // Étape 1 : le degré du plancher porté ; étape 2 : la même durée exigée pour les éléments, dans la hauteur du local.
+      const carriedFloor = co13.number("riskLocalsFloorHours", "CO 13 § 1", "Le plancher porté par ces éléments est coupe-feu (CF) combien ?", "h", undefined, {
+        nested: true, hint: "Le plancher d’isolement au-dessus du local à risques. Exemple : 2 pour CF 2 h, 0,5 pour CF ½ h.",
       });
+      if (carriedFloor !== undefined && carriedFloor > 0) {
+        const hours = carriedFloor;
+        co13.yesno(`riskLocalsStability${carriedFloor}`, "CO 13 § 1", `Dans la hauteur du local, ces éléments sont-ils stables au feu ${hoursLabel(hours)} (SF ${hoursLabel(hours)}) ?`, {
+          nested: true, expect: "yes",
+          nc: `Dans la hauteur du local à risques, ces éléments doivent être SF ${hoursLabel(hours)}, comme le plancher qu’ils portent est CF ${hoursLabel(hours)}.`,
+          hint: `Exemple : un poteau qui traverse une chaufferie sous un plancher CF ${hoursLabel(hours)} doit être SF ${hoursLabel(hours)} sur toute la hauteur de la chaufferie. Équivalent européen : R ${hours * 60}.`,
+        });
+      }
     }
 
     const simpleRdc = occupation === "whole" && row === "rdc";
