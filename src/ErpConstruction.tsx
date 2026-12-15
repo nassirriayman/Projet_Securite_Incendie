@@ -29,11 +29,14 @@ export function ErpConstruction({
   onIssuesChange,
   onHeightChange,
   onCategoryChange,
+  onDistributionChange,
 }: {
   classification: ErpClassification | null;
   onIssuesChange?: (issues: Record<CoSectionId, number>) => void;
   onHeightChange?: (height: number | undefined) => void;
   onCategoryChange?: (category: number | undefined) => void;
+  /** Distribution intérieure (CO 1 § 2), transmise à la partie 06 (CO 21). */
+  onDistributionChange?: (distribution: string | undefined) => void;
 }) {
   const [answers, onAnswer] = useAnswers("desserte.answers", { cat: "auto" });
 
@@ -350,6 +353,9 @@ export function ErpConstruction({
   useEffect(() => {
     onCategoryChange?.(category ?? undefined);
   }, [category, onCategoryChange]);
+  useEffect(() => {
+    onDistributionChange?.(distribution);
+  }, [distribution, onDistributionChange]);
 
   const facadeOf = (id: string) => {
     const match = /^f(\d+)\./.exec(id);

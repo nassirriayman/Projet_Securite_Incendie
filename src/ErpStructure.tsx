@@ -21,13 +21,18 @@ const allOf = (...conditions: Array<boolean | undefined>) =>
   conditions.some((c) => c === false) ? false : conditions.some((c) => c === undefined) ? undefined : true;
 const is = (value: string | undefined, expected: string) => (value === undefined ? undefined : value === expected);
 
-export type StackedInfo = { stacked?: "yes" | "no"; floorHours?: number; lateral?: "yes" | "no" };
+export type StackedInfo = {
+  stacked?: "yes" | "no"; floorHours?: number; lateral?: "yes" | "no";
+  /** Voisin en vis-à-vis (CO 8) et locaux à sommeil au-dessus du 1er étage, repris de la partie 03. */
+  facing?: "yes" | "no"; sleeping?: "yes" | "no";
+};
 
 export function ErpStructure({
   sharedCategory,
   sharedPublicHeight,
   stackedTiers,
   onIssuesChange,
+  onOccupationChange,
 }: {
   /** Catégorie retenue dans la partie 02 (1 à 5). */
   sharedCategory?: number;
@@ -36,6 +41,8 @@ export function ErpStructure({
   /** Tiers superposé et degré du plancher d’isolement (CO 9, partie 03). */
   stackedTiers?: StackedInfo;
   onIssuesChange?: (issues: Record<StructSectionId, number>) => void;
+  /** Occupation de tout le bâtiment ou d’une partie, transmise à la partie 06 (CO 21). */
+  onOccupationChange?: (occupation: "whole" | "part" | undefined) => void;
 }) {
   const [answers, onAnswer] = useAnswers("structure.answers");
   const builder = (section: StructSectionId) => createBuilder<StructSectionId>(section, answers);
@@ -307,6 +314,9 @@ export function ErpStructure({
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
+  useEffect(() => {
+    onOccupationChange?.(occupation === "whole" || occupation === "part" ? occupation : undefined);
+  }, [occupation, onOccupationChange]);
 
   const requirementText = (() => {
     if (notApplicable) return undefined;

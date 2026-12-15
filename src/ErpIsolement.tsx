@@ -4,6 +4,7 @@ import {
   type Question,
 } from "./coQuestions";
 
+type YesNo = "yes" | "no";
 export type IsoSectionId = "co6" | "co7" | "co8" | "co9" | "co10";
 const ISO_SECTIONS: IsoSectionId[] = ["co6", "co7", "co8", "co9", "co10"];
 
@@ -27,7 +28,7 @@ export function ErpIsolement({
   sharedCategory?: number;
   onIssuesChange?: (issues: Record<IsoSectionId, number>) => void;
   /** Tiers superposé et degré du plancher d’isolement (CO 9), transmis à la partie 04. */
-  onStackedChange?: (info: { stacked?: "yes" | "no"; floorHours?: number; lateral?: "yes" | "no" }) => void;
+  onStackedChange?: (info: { stacked?: YesNo; floorHours?: number; lateral?: YesNo; facing?: YesNo; sleeping?: YesNo }) => void;
 }) {
   const [answers, onAnswer] = useAnswers("isolement.answers");
   const builder = (section: IsoSectionId) => createBuilder<IsoSectionId>(section, answers);
@@ -304,10 +305,14 @@ export function ErpIsolement({
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
-  const stackedKey = JSON.stringify({ stacked: stacked ?? null, floorHours: co9Hours ?? null, lateral: lateral ?? null });
+  const stackedKey = JSON.stringify({ stacked: stacked ?? null, floorHours: co9Hours ?? null, lateral: lateral ?? null, facing: facing ?? null, sleeping: sleeping ?? null });
   useEffect(() => {
-    const info = JSON.parse(stackedKey) as { stacked: "yes" | "no" | null; floorHours: number | null; lateral: "yes" | "no" | null };
-    onStackedChange?.({ stacked: info.stacked ?? undefined, floorHours: info.floorHours ?? undefined, lateral: info.lateral ?? undefined });
+    type Raw = { stacked: YesNo | null; floorHours: number | null; lateral: YesNo | null; facing: YesNo | null; sleeping: YesNo | null };
+    const info = JSON.parse(stackedKey) as Raw;
+    onStackedChange?.({
+      stacked: info.stacked ?? undefined, floorHours: info.floorHours ?? undefined, lateral: info.lateral ?? undefined,
+      facing: info.facing ?? undefined, sleeping: info.sleeping ?? undefined,
+    });
   }, [stackedKey, onStackedChange]);
 
   const notConcerned = (text: string) => <p className="co-line">{text}</p>;
