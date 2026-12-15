@@ -375,8 +375,11 @@ export function ErpWorkspace({
     value("nSeatedArea") < value("nSeats") * 2;
 
   const jResidentThreshold = jSubtype === "elderly" ? 25 : 20;
+  // Règle du classement : le seuil du 1er groupe se juge sur le public seul (résidents + visiteurs) ;
+  // le personnel n’est ajouté que pour calculer la catégorie, une fois le 1er groupe atteint.
+  const jPublic = Math.max(0, calculation.total - occupancy(value("jStaff")));
   const jFirstGroup =
-    value("jResidents") >= jResidentThreshold || calculation.total >= 100;
+    value("jResidents") >= jResidentThreshold || jPublic >= 100;
   const jCategory = !jFirstGroup
     ? "5ᵉ catégorie"
     : calculation.total > 1500
@@ -387,10 +390,10 @@ export function ErpWorkspace({
           ? "3ᵉ catégorie"
           : "4ᵉ catégorie";
   const jClassificationReason = !jFirstGroup
-    ? `Les deux seuils du premier groupe restent non atteints : moins de ${jResidentThreshold} résidents et moins de 100 personnes au total.`
+    ? `Les deux seuils du premier groupe restent non atteints : moins de ${jResidentThreshold} résidents et ${jPublic} personnes de public (moins de 100). Le personnel n’est pas compté pour ces seuils.`
     : value("jResidents") >= jResidentThreshold
-      ? `Premier groupe atteint par le seuil de ${jResidentThreshold} résidents ; la catégorie est ensuite déterminée avec l’effectif total.`
-      : "Premier groupe atteint par le seuil de 100 personnes au total ; la catégorie est ensuite déterminée avec l’effectif total.";
+      ? `Premier groupe atteint par le seuil de ${jResidentThreshold} résidents. La catégorie est calculée sur ${calculation.total} personnes, personnel compris.`
+      : `Premier groupe atteint par le seuil de 100 personnes de public (${jPublic}, personnel non compté). La catégorie est calculée sur ${calculation.total} personnes, personnel compris.`;
 
   const lClassificationTotal = calculation.total + occupancy(value("lStaff"));
   const lCategory = lBasementInvalid
@@ -1017,6 +1020,12 @@ export function ErpWorkspace({
                 <span>Classement ERP</span>
                 <b>{jCategory}</b>
               </div>
+              {jFirstGroup && (
+                <div>
+                  <span>Effectif retenu pour la catégorie</span>
+                  <b>{calculation.total}</b>
+                </div>
+              )}
               <p>{jClassificationReason}</p>
               {!jFirstGroup && calculation.total >= 7 && (
                 <p>

@@ -118,8 +118,8 @@ export function useGroupement(active: boolean, onClassification?: (classificatio
   /* Chaque exploitation seule */
   const alone = rows.map((row) => {
     const t = thresholdsFor(row.type, row.variant);
-    // Type J : le seuil de 100 porte sur l’effectif total, personnel compris.
-    const reached = reachedThresholds(t, row.type === "J" ? { ...row, publicCount: row.publicCount + row.staff } : row);
+    // Seuils du 1er groupe : public seul. Le personnel ne sert qu’à la catégorie (1er groupe).
+    const reached = reachedThresholds(t, row);
     const invalid = row.basement + row.floors > row.publicCount;
     const category = row.publicCount <= 0 || invalid ? null : reached.length ? categoryFromTotal(row.publicCount + row.staff) : 5;
     return { row, t, reached, invalid, category };
@@ -147,7 +147,7 @@ export function useGroupement(active: boolean, onClassification?: (classificatio
       };
     })()
     : GN2_THRESHOLDS;
-  const groupReached = reachedThresholds(groupThresholds, sameType && rows[0].type === "J" ? { ...totals, publicCount: publicTotal + staffTotal } : totals);
+  const groupReached = reachedThresholds(groupThresholds, totals);
   const forcedByRow = alone.filter((item) => item.category !== null && item.category <= 4);
   const anyInvalid = alone.some((item) => item.invalid);
   const firstGroup = groupReached.length > 0 || forcedByRow.length > 0;
@@ -224,7 +224,7 @@ export function useGroupement(active: boolean, onClassification?: (classificatio
                 {row.type === "J" && <Field label="Dont résidents" value={row.residents} onChange={(v) => update(row.id, { residents: v })} />}
                 <Field label="Dont public en sous-sol" value={row.basement} onChange={(v) => update(row.id, { basement: v })} />
                 <Field label="Dont public en étages" value={row.floors} onChange={(v) => update(row.id, { floors: v })} />
-                <Field label="Personnel (pour la catégorie)" value={row.staff} onChange={(v) => update(row.id, { staff: v })} />
+                <Field label="Personnel (pour la catégorie)" value={row.staff} onChange={(v) => update(row.id, { staff: v })} hint="Ne compte pas pour les seuils : ajouté seulement si l’établissement est au 1er groupe." />
               </div>
               <p className={`gn-row-result ${invalid ? "nc" : ""}`}>
                 {invalid
