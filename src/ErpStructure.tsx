@@ -42,10 +42,6 @@ export function ErpStructure({
 
   /* ---------- CO 11 : définitions ---------- */
   const co11 = builder("co11");
-  co11.yesno("charges", "CO 11 § 3", "Les charges d’exploitation de la note de calcul sont-elles conformes à la norme NF P 06-001 ?", {
-    expect: "yes", nc: "Charges d’exploitation à justifier selon la norme NF P 06-001.",
-    hint: "À vérifier dans la note de calcul du bureau d’études structure : les charges doivent correspondre à l’usage réel des locaux.",
-  });
   if (co11.yesno("mezzanine", "CO 11 § 4", "Le bâtiment comporte-t-il une mezzanine ou un plancher partiel ?", {
     hint: "Plancher intermédiaire entre deux niveaux, ou entre le dernier plancher et la toiture.",
   }) === "yes") {
