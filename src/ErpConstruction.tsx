@@ -78,8 +78,9 @@ export function ErpConstruction({
       compartments: { status: "info", text: "Compartiments à vérifier avec l’article CO 25." },
     },
   });
+  let distAllowed: "yes" | "no" | undefined;
   if (distribution === "sectors" || distribution === "compartments") {
-    co1.yesno("distAllowed", "CO 1 § 2", "Les dispositions particulières du type d’établissement autorisent-elles ce choix ?", {
+    distAllowed = co1.yesno("distAllowed", "CO 1 § 2", "Les dispositions particulières du type d’établissement autorisent-elles ce choix ?", {
       nested: true, expect: "yes",
       nc: "Non autorisé : la distribution doit être réalisée par cloisonnement traditionnel.",
     });
@@ -353,9 +354,11 @@ export function ErpConstruction({
   useEffect(() => {
     onCategoryChange?.(category ?? undefined);
   }, [category, onCategoryChange]);
+  // Si le type n’autorise pas secteurs ou compartiments, les autres parties raisonnent en cloisonnement traditionnel.
+  const effectiveDistribution = distAllowed === "no" ? "traditional" : distribution;
   useEffect(() => {
-    onDistributionChange?.(distribution);
-  }, [distribution, onDistributionChange]);
+    onDistributionChange?.(effectiveDistribution);
+  }, [effectiveDistribution, onDistributionChange]);
 
   const facadeOf = (id: string) => {
     const match = /^f(\d+)\./.exec(id);

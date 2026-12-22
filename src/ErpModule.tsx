@@ -5,9 +5,10 @@ import { ErpIsolement, ISO_ARTICLES } from "./ErpIsolement";
 import { ErpStructure, STRUCT_ARTICLES, type StackedInfo } from "./ErpStructure";
 import { ErpCouverture, ROOF_ARTICLES } from "./ErpCouverture";
 import { ErpFacade, FACADE_ARTICLES } from "./ErpFacade";
+import { ErpDistribution, DISTRIB_ARTICLES } from "./ErpDistribution";
 import { clearErpStorage, usePersistentState, useSaveState } from "./persist";
 
-type ErpView = "classement" | "construction" | "isolement" | "structure" | "couverture" | "facade";
+type ErpView = "classement" | "construction" | "isolement" | "structure" | "couverture" | "facade" | "distribution";
 type Article = { id: string; anchor: string; code: string; title: string };
 
 const GROUPS: Array<{ view: Exclude<ErpView, "classement">; number: string; title: string; subtitle: string; articles: Article[] }> = [
@@ -16,6 +17,7 @@ const GROUPS: Array<{ view: Exclude<ErpView, "classement">; number: string; titl
   { view: "structure", number: "04", title: "Résistance au feu", subtitle: "Articles CO 11 à CO 14", articles: STRUCT_ARTICLES },
   { view: "couverture", number: "05", title: "Couvertures", subtitle: "Articles CO 16 à CO 18", articles: ROOF_ARTICLES },
   { view: "facade", number: "06", title: "Façades", subtitle: "Articles CO 19 à CO 22", articles: FACADE_ARTICLES },
+  { view: "distribution", number: "07", title: "Distribution intérieure", subtitle: "Articles CO 23 à CO 25", articles: DISTRIB_ARTICLES },
 ];
 
 const categoryText = (classification: ErpClassification | null) => {
@@ -33,7 +35,7 @@ function Chevron({ open }: { open: boolean }) {
 
 export function ErpModule() {
   const [view, setView] = usePersistentState<ErpView>("menu.view", "classement");
-  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true, structure: true, couverture: true, facade: true });
+  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true, structure: true, couverture: true, facade: true, distribution: true });
   const saved = useSaveState();
   // Sur téléphone, les listes d’articles sont repliées au départ pour laisser la place au questionnaire.
   const [isMobile] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(max-width: 980px)").matches === true);
@@ -45,7 +47,7 @@ export function ErpModule() {
       : setOpenGroups((current) => ({ ...current, [group]: !current[group] }));
 
   const resetAnalysis = () => {
-    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 22) ?")) return;
+    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 25) ?")) return;
     clearErpStorage();
     window.location.reload();
   };
@@ -56,6 +58,7 @@ export function ErpModule() {
   const [stackedInfo, setStackedInfo] = useState<StackedInfo>({});
   const [distribution, setDistribution] = useState<string | undefined>();
   const [occupation, setOccupation] = useState<"whole" | "part" | undefined>();
+  const [stability, setStability] = useState<number | undefined>();
   const [issues, setIssues] = useState<Record<string, number>>({});
 
   const handleClassification = useCallback((next: ErpClassification) => setClassification(next), []);
@@ -64,6 +67,7 @@ export function ErpModule() {
   const handleStacked = useCallback((next: StackedInfo) => setStackedInfo(next), []);
   const handleDistribution = useCallback((next: string | undefined) => setDistribution(next), []);
   const handleOccupation = useCallback((next: "whole" | "part" | undefined) => setOccupation(next), []);
+  const handleStability = useCallback((next: number | undefined) => setStability(next), []);
   const handleIssues = useCallback((next: Record<string, number>) => setIssues((current) => ({ ...current, ...next })), []);
 
   const go = (next: ErpView, anchor?: string) => {
@@ -161,7 +165,7 @@ export function ErpModule() {
           <ErpIsolement sharedHeight={height} sharedCategory={category !== undefined && category <= 4 ? category : undefined} onIssuesChange={handleIssues} onStackedChange={handleStacked} />
         </div>
         <div hidden={view !== "structure"}>
-          <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onIssuesChange={handleIssues} onOccupationChange={handleOccupation} />
+          <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onIssuesChange={handleIssues} onOccupationChange={handleOccupation} onStabilityChange={handleStability} />
         </div>
         <div hidden={view !== "couverture"}>
           <ErpCouverture sharedCategory={category} sharedLateral={stackedInfo.lateral} onIssuesChange={handleIssues} />
@@ -175,6 +179,15 @@ export function ErpModule() {
             sharedStacked={stackedInfo.stacked}
             sharedFacing={stackedInfo.facing}
             sharedOccupation={occupation}
+            onIssuesChange={handleIssues}
+          />
+        </div>
+        <div hidden={view !== "distribution"}>
+          <ErpDistribution
+            sharedCategory={category}
+            sharedDistribution={distribution}
+            sharedStability={stability}
+            sharedSleeping={stackedInfo.sleeping === "yes" ? "yes" : undefined}
             onIssuesChange={handleIssues}
           />
         </div>

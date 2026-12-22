@@ -33,6 +33,7 @@ export function ErpStructure({
   stackedTiers,
   onIssuesChange,
   onOccupationChange,
+  onStabilityChange,
 }: {
   /** Catégorie retenue dans la partie 02 (1 à 5). */
   sharedCategory?: number;
@@ -43,6 +44,8 @@ export function ErpStructure({
   onIssuesChange?: (issues: Record<StructSectionId, number>) => void;
   /** Occupation de tout le bâtiment ou d’une partie, transmise à la partie 06 (CO 21). */
   onOccupationChange?: (occupation: "whole" | "part" | undefined) => void;
+  /** Stabilité au feu exigée pour la structure, en heures (0 = aucune exigence), pour les CO 24 et CO 25. */
+  onStabilityChange?: (hours: number | undefined) => void;
 }) {
   const [answers, onAnswer] = useAnswers("structure.answers");
   const builder = (section: StructSectionId) => createBuilder<StructSectionId>(section, answers);
@@ -317,6 +320,9 @@ export function ErpStructure({
   useEffect(() => {
     onOccupationChange?.(occupation === "whole" || occupation === "part" ? occupation : undefined);
   }, [occupation, onOccupationChange]);
+  useEffect(() => {
+    onStabilityChange?.(structureHours);
+  }, [structureHours, onStabilityChange]);
 
   const requirementText = (() => {
     if (notApplicable) return undefined;
