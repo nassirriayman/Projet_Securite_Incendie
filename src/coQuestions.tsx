@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { usePersistentState } from "./persist";
 
 /* ------------------------------------------------------------------ */
@@ -282,4 +282,47 @@ export function countIssues<S extends string>(sections: readonly S[], questions:
   const result = Object.fromEntries(sections.map((s) => [s, 0])) as Record<S, number>;
   questions.forEach((q) => { if (q.result?.status === "nc") result[q.section] += 1; });
   return result;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Bilan transmis au rapport ERP                                      */
+/* ------------------------------------------------------------------ */
+
+/** Une ligne du rapport : la question posée, la réponse donnée et le résultat. */
+export type ReportItem = {
+  section: string;
+  article: string;
+  label: string;
+  answer: string | null;
+  status: Status | null;
+  text: string | null;
+};
+
+function answerText(question: Question, value: Answer): string | null {
+  if (value === undefined) return null;
+  if (question.kind === "yesno") return value === "yes" ? "Oui" : "Non";
+  if (question.kind === "number" && typeof value === "number") return `${fmt(value)}${question.unit ? ` ${question.unit}` : ""}`;
+  return question.options?.find((option) => option.value === value)?.label ?? String(value);
+}
+
+/**
+ * Envoie au rapport les questions affichées, avec leur réponse et leur résultat.
+ * Les listes déroulantes (réglages) ne comptent pas dans l’avancement.
+ */
+export function useReport(questions: Question[], answers: Record<string, Answer>, onReport?: (items: ReportItem[]) => void) {
+  const key = JSON.stringify(
+    questions
+      .filter((question) => question.kind !== "select")
+      .map((question): ReportItem => ({
+        section: question.section,
+        article: question.article,
+        label: question.label,
+        answer: answerText(question, answers[question.id]),
+        status: question.result?.status ?? null,
+        text: question.result?.text ?? null,
+      })),
+  );
+  useEffect(() => {
+    onReport?.(JSON.parse(key) as ReportItem[]);
+  }, [key, onReport]);
 }

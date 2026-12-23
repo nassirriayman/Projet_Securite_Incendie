@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, fmt, useAnswers,
-  type Question,
+  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, fmt, useAnswers,
+  type Question, type ReportItem,
 } from "./coQuestions";
 
 export type RoofSectionId = "co16" | "co17" | "co18";
@@ -17,12 +17,15 @@ export function ErpCouverture({
   sharedCategory,
   sharedLateral,
   onIssuesChange,
+  onReport,
 }: {
   /** Catégorie retenue dans la partie 02 (1 à 5). */
   sharedCategory?: number;
   /** Tiers accolé, repris de la partie 03 (CO 6). */
   sharedLateral?: "yes" | "no";
   onIssuesChange?: (issues: Record<RoofSectionId, number>) => void;
+  /** Bilan de la partie pour le rapport ERP. */
+  onReport?: (items: ReportItem[]) => void;
 }) {
   const [answers, onAnswer] = useAnswers("couverture.answers");
   const builder = (section: RoofSectionId) => createBuilder<RoofSectionId>(section, answers);
@@ -153,6 +156,7 @@ export function ErpCouverture({
   /* ---------- Synthèse ---------- */
   const all: Question<RoofSectionId>[] = [...co16.questions, ...co17.questions, ...co18.questions];
   const issuesKey = JSON.stringify(countIssues(ROOF_SECTIONS, all));
+  useReport(all, answers, onReport);
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);

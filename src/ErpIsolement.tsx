@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, fmt, useAnswers,
-  type Question,
+  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, fmt, useAnswers,
+  type Question, type ReportItem,
 } from "./coQuestions";
 
 type YesNo = "yes" | "no";
@@ -20,6 +20,7 @@ export function ErpIsolement({
   sharedHeight,
   sharedCategory,
   onIssuesChange,
+  onReport,
   onStackedChange,
 }: {
   /** Hauteur saisie dans la partie 02 (CO 1) : reprise automatiquement. */
@@ -27,6 +28,8 @@ export function ErpIsolement({
   /** Catégorie (1 à 4) retenue dans la partie 02 : reprise automatiquement. */
   sharedCategory?: number;
   onIssuesChange?: (issues: Record<IsoSectionId, number>) => void;
+  /** Bilan de la partie pour le rapport ERP. */
+  onReport?: (items: ReportItem[]) => void;
   /** Tiers superposé et degré du plancher d’isolement (CO 9), transmis à la partie 04. */
   onStackedChange?: (info: { stacked?: YesNo; floorHours?: number; lateral?: YesNo; facing?: YesNo; sleeping?: YesNo }) => void;
 }) {
@@ -302,6 +305,7 @@ export function ErpIsolement({
   /* ---------- Synthèse ---------- */
   const all: Question<IsoSectionId>[] = [...co6.questions, ...co7.questions, ...co8.questions, ...co9.questions, ...co10.questions];
   const issuesKey = JSON.stringify(countIssues(ISO_SECTIONS, all));
+  useReport(all, answers, onReport);
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);

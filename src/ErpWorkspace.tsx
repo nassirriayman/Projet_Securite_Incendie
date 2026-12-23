@@ -40,7 +40,7 @@ const L_ACTIVITIES: Array<{ code: LActivity; label: string }> = [
   { code: "g", label: "Salle multimédia" },
 ];
 
-const ERP_TYPES: Array<{ code: ErpType; label: string; article: string }> = [
+export const ERP_TYPES: Array<{ code: ErpType; label: string; article: string }> = [
   { code: "J", label: "Structures d’accueil pour personnes âgées ou handicapées", article: "J 2" },
   { code: "L", label: "Salles d’auditions, conférences, réunions, spectacles ou polyvalentes", article: "L 3" },
   { code: "M", label: "Magasins de vente et centres commerciaux", article: "M 2" },

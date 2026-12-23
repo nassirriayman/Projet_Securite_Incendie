@@ -87,3 +87,46 @@ export function clearErpStorage() {
     /* rien à effacer */
   }
 }
+
+/* ------------------------------------------------------------------ */
+/*  Export / import de l’analyse dans un fichier .json                 */
+/* ------------------------------------------------------------------ */
+
+const EXPORT_KIND = "analyse-erp";
+const EXPORT_VERSION = 1;
+
+type ErpExport = { kind: string; version: number; exportedAt: string; data: Record<string, string> };
+
+/** Rassemble toutes les réponses ERP du navigateur, pour les télécharger. */
+export function exportErpStorage(): ErpExport {
+  const data: Record<string, string> = {};
+  try {
+    Object.keys(window.localStorage)
+      .filter((key) => key.startsWith(ERP_STORAGE_PREFIX))
+      .forEach((key) => {
+        const value = window.localStorage.getItem(key);
+        if (value !== null) data[key.slice(ERP_STORAGE_PREFIX.length)] = value;
+      });
+  } catch {
+    /* stockage indisponible : fichier vide */
+  }
+  return { kind: EXPORT_KIND, version: EXPORT_VERSION, exportedAt: new Date().toISOString(), data };
+}
+
+/** Remplace l’analyse du navigateur par celle d’un fichier exporté. Lève une erreur lisible si le fichier ne convient pas. */
+export function importErpStorage(content: unknown) {
+  const file = content as Partial<ErpExport> | null;
+  if (!file || typeof file !== "object" || file.kind !== EXPORT_KIND || !file.data || typeof file.data !== "object") {
+    throw new Error("Ce fichier n’est pas une analyse ERP exportée depuis cet outil.");
+  }
+  if (typeof file.version !== "number" || file.version > EXPORT_VERSION) {
+    throw new Error("Ce fichier vient d’une version plus récente de l’outil : rechargez la page puis réessayez.");
+  }
+  const entries = Object.entries(file.data).filter(([key, value]) => {
+    if (typeof value !== "string" || !/^[a-z0-9._-]+$/i.test(key)) return false;
+    try { JSON.parse(value); return true; } catch { return false; }
+  });
+  if (!entries.length) throw new Error("Ce fichier ne contient aucune réponse.");
+  clearErpStorage(); // bloque aussi les enregistrements en attente
+  entries.forEach(([key, value]) => window.localStorage.setItem(ERP_STORAGE_PREFIX + key, value));
+}

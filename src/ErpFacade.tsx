@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, fmt, useAnswers,
-  type Question,
+  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, fmt, useAnswers,
+  type Question, type ReportItem,
 } from "./coQuestions";
 
 type YesNo = "yes" | "no";
@@ -25,6 +25,7 @@ export function ErpFacade({
   sharedFacing,
   sharedOccupation,
   onIssuesChange,
+  onReport,
 }: {
   sharedCategory?: number;
   /** Plancher bas du dernier niveau (partie 02). */
@@ -40,6 +41,8 @@ export function ErpFacade({
   /** L’ERP occupe tout le bâtiment ou une partie (partie 04). */
   sharedOccupation?: "whole" | "part";
   onIssuesChange?: (issues: Record<FacadeSectionId, number>) => void;
+  /** Bilan de la partie pour le rapport ERP. */
+  onReport?: (items: ReportItem[]) => void;
 }) {
   const [answers, onAnswer] = useAnswers("facade.answers");
   const builder = (section: FacadeSectionId) => createBuilder<FacadeSectionId>(section, answers);
@@ -191,6 +194,7 @@ export function ErpFacade({
   /* ---------- Synthèse ---------- */
   const all: Question<FacadeSectionId>[] = [...co19.questions, ...co21.questions, ...co20.questions, ...co22.questions];
   const issuesKey = JSON.stringify(countIssues(FACADE_SECTIONS, all));
+  useReport(all, answers, onReport);
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);

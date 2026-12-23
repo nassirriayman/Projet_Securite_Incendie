@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { ErpWorkspace, type ErpClassification } from "./ErpWorkspace";
 import { CO_ARTICLES, ErpConstruction } from "./ErpConstruction";
 import { ErpIsolement, ISO_ARTICLES } from "./ErpIsolement";
@@ -6,12 +6,14 @@ import { ErpStructure, STRUCT_ARTICLES, type StackedInfo } from "./ErpStructure"
 import { ErpCouverture, ROOF_ARTICLES } from "./ErpCouverture";
 import { ErpFacade, FACADE_ARTICLES } from "./ErpFacade";
 import { ErpDistribution, DISTRIB_ARTICLES } from "./ErpDistribution";
-import { clearErpStorage, usePersistentState, useSaveState } from "./persist";
+import { ErpReport, EMPTY_PROJECT, partProgress, type ErpProject } from "./ErpReport";
+import type { ReportItem } from "./coQuestions";
+import { clearErpStorage, exportErpStorage, importErpStorage, usePersistentState, useSaveState } from "./persist";
 
-type ErpView = "classement" | "construction" | "isolement" | "structure" | "couverture" | "facade" | "distribution";
+type ErpView = "classement" | "construction" | "isolement" | "structure" | "couverture" | "facade" | "distribution" | "rapport";
 type Article = { id: string; anchor: string; code: string; title: string };
 
-const GROUPS: Array<{ view: Exclude<ErpView, "classement">; number: string; title: string; subtitle: string; articles: Article[] }> = [
+const GROUPS: Array<{ view: Exclude<ErpView, "classement" | "rapport">; number: string; title: string; subtitle: string; articles: Article[] }> = [
   { view: "construction", number: "02", title: "Desserte et façades", subtitle: "Articles CO 1 à CO 5", articles: CO_ARTICLES },
   { view: "isolement", number: "03", title: "Isolement / tiers", subtitle: "Articles CO 6 à CO 10", articles: ISO_ARTICLES },
   { view: "structure", number: "04", title: "Résistance au feu", subtitle: "Articles CO 11 à CO 14", articles: STRUCT_ARTICLES },
@@ -19,6 +21,17 @@ const GROUPS: Array<{ view: Exclude<ErpView, "classement">; number: string; titl
   { view: "facade", number: "06", title: "Façades", subtitle: "Articles CO 19 à CO 22", articles: FACADE_ARTICLES },
   { view: "distribution", number: "07", title: "Distribution intérieure", subtitle: "Articles CO 23 à CO 25", articles: DISTRIB_ARTICLES },
 ];
+
+/** Ordre des écrans, pour le bouton « Partie suivante ». */
+const ORDER: ErpView[] = ["classement", ...GROUPS.map((group) => group.view), "rapport"];
+const VIEW_TITLE: Record<ErpView, string> = {
+  classement: "01 · Classement",
+  ...Object.fromEntries(GROUPS.map((group) => [group.view, `${group.number} · ${group.title}`])) as Record<(typeof GROUPS)[number]["view"], string>,
+  rapport: "08 · Rapport",
+};
+
+const slug = (text: string) =>
+  text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
 const categoryText = (classification: ErpClassification | null) => {
   if (!classification?.category) return "À déterminer";
@@ -47,7 +60,7 @@ export function ErpModule() {
       : setOpenGroups((current) => ({ ...current, [group]: !current[group] }));
 
   const resetAnalysis = () => {
-    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 25) ?")) return;
+    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 25, identification du projet) ? Pensez à l’exporter avant si vous voulez la garder.")) return;
     clearErpStorage();
     window.location.reload();
   };
@@ -60,6 +73,42 @@ export function ErpModule() {
   const [occupation, setOccupation] = useState<"whole" | "part" | undefined>();
   const [stability, setStability] = useState<number | undefined>();
   const [issues, setIssues] = useState<Record<string, number>>({});
+  const [reports, setReports] = useState<Record<string, ReportItem[]>>({});
+  const [project, setProject] = usePersistentState<ErpProject>("project", EMPTY_PROJECT);
+  const importInput = useRef<HTMLInputElement>(null);
+  // Un rappel par partie : chaque partie envoie son bilan, rangé sous son nom.
+  const reportHandlers = useMemo(
+    () => Object.fromEntries(GROUPS.map((group) => [group.view, (items: ReportItem[]) => setReports((current) => ({ ...current, [group.view]: items }))])) as Record<string, (items: ReportItem[]) => void>,
+    [],
+  );
+
+  const exportAnalysis = () => {
+    // On laisse finir l’enregistrement en cours avant de lire le navigateur.
+    window.setTimeout(() => {
+      const content = JSON.stringify(exportErpStorage(), null, 2);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+      const date = new Date().toISOString().slice(0, 10);
+      link.download = `analyse-erp-${slug(project.name) || "sans-nom"}-${date}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }, saved ? 0 : 600);
+  };
+  const importAnalysis = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!window.confirm("Remplacer l’analyse ERP actuelle par celle du fichier ?")) return;
+      importErpStorage(parsed);
+      window.location.reload();
+    } catch (error) {
+      window.alert(error instanceof Error && error.message ? error.message : "Fichier illisible : choisissez un fichier exporté depuis cet outil.");
+    }
+  };
 
   const handleClassification = useCallback((next: ErpClassification) => setClassification(next), []);
   const handleHeight = useCallback((next: number | undefined) => setHeight(next), []);
@@ -75,16 +124,20 @@ export function ErpModule() {
     setActiveAnchor(anchor ?? null);
     window.setTimeout(() => {
       if (anchor) document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      // Sur téléphone, le menu est au-dessus du questionnaire : on descend jusqu’à la partie ouverte.
+      else if (isMobile) document.querySelector(".erp-shell-content")?.scrollIntoView({ behavior: "smooth", block: "start" });
       else window.scrollTo({ top: 0, behavior: "smooth" });
     }, 30);
   };
+
+  const nextView = ORDER[ORDER.indexOf(view) + 1] as ErpView | undefined;
 
   return (
     <div className="erp-shell">
       <aside className="erp-nav">
         <nav aria-label="Étapes de l’analyse ERP">
           <div className="erp-nav-head">
-            <p className="nav-label">Analyse ERP</p>
+            <p className="nav-label">Analyse ERP{project.name ? ` · ${project.name}` : ""}</p>
             <span className={`save-state ${saved ? "saved" : ""}`} role="status">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
               {saved ? "Enregistré" : "Enregistrement…"}
@@ -102,6 +155,7 @@ export function ErpModule() {
           {GROUPS.map((group) => {
             const open = isOpen(group.view);
             const total = group.articles.reduce((sum, article) => sum + (issues[article.id] ?? 0), 0);
+            const progress = partProgress(reports[group.view]);
             const listId = `erp-nav-${group.view}`;
             return (
               <div className={`erp-nav-group ${open ? "open" : ""}`} key={group.view}>
@@ -115,6 +169,12 @@ export function ErpModule() {
                     <span>
                       <strong>{group.title}</strong>
                       <small>{group.subtitle}</small>
+                      {progress.total > 0 && (
+                        <span className={`nav-progress ${progress.complete ? "complete" : ""}`} aria-label={`${progress.answered} réponse(s) sur ${progress.total}`}>
+                          <span className="nav-progress-track"><i style={{ width: `${Math.round((progress.answered / progress.total) * 100)}%` }} /></span>
+                          <b>{progress.answered}/{progress.total}</b>
+                        </span>
+                      )}
                     </span>
                     {!!total && <span className="nav-danger" aria-label={`${total} non-conformité(s)`}>{total}</span>}
                   </button>
@@ -147,10 +207,23 @@ export function ErpModule() {
               </div>
             );
           })}
+
+          <button type="button" className={`nav-item ${view === "rapport" ? "active" : ""}`} onClick={() => go("rapport")}>
+            <span className="nav-number">08</span>
+            <span>
+              <strong>Rapport</strong>
+              <small>Synthèse · impression PDF</small>
+            </span>
+          </button>
         </nav>
         <div className="erp-nav-footer">
-          <p>Les réponses sont enregistrées automatiquement dans ce navigateur.</p>
-          <button type="button" onClick={resetAnalysis}>Nouvelle analyse ERP</button>
+          <p>Les réponses sont enregistrées automatiquement dans ce navigateur. Exportez-les pour les retrouver sur un autre poste.</p>
+          <div className="erp-nav-files">
+            <button type="button" onClick={exportAnalysis} title="Télécharger l’analyse dans un fichier, pour la rouvrir ailleurs">Exporter</button>
+            <button type="button" onClick={() => importInput.current?.click()} title="Rouvrir une analyse exportée">Importer</button>
+            <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={importAnalysis} />
+          </div>
+          <button type="button" className="erp-nav-reset" onClick={resetAnalysis}>Nouvelle analyse ERP</button>
         </div>
       </aside>
 
@@ -159,16 +232,16 @@ export function ErpModule() {
           <ErpWorkspace onClassification={handleClassification} />
         </div>
         <div hidden={view !== "construction"}>
-          <ErpConstruction classification={classification} onIssuesChange={handleIssues} onHeightChange={handleHeight} onCategoryChange={handleCategory} onDistributionChange={handleDistribution} />
+          <ErpConstruction classification={classification} onReport={reportHandlers.construction} onIssuesChange={handleIssues} onHeightChange={handleHeight} onCategoryChange={handleCategory} onDistributionChange={handleDistribution} />
         </div>
         <div hidden={view !== "isolement"}>
-          <ErpIsolement sharedHeight={height} sharedCategory={category !== undefined && category <= 4 ? category : undefined} onIssuesChange={handleIssues} onStackedChange={handleStacked} />
+          <ErpIsolement sharedHeight={height} sharedCategory={category !== undefined && category <= 4 ? category : undefined} onReport={reportHandlers.isolement} onIssuesChange={handleIssues} onStackedChange={handleStacked} />
         </div>
         <div hidden={view !== "structure"}>
-          <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onIssuesChange={handleIssues} onOccupationChange={handleOccupation} onStabilityChange={handleStability} />
+          <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onReport={reportHandlers.structure} onIssuesChange={handleIssues} onOccupationChange={handleOccupation} onStabilityChange={handleStability} />
         </div>
         <div hidden={view !== "couverture"}>
-          <ErpCouverture sharedCategory={category} sharedLateral={stackedInfo.lateral} onIssuesChange={handleIssues} />
+          <ErpCouverture sharedCategory={category} sharedLateral={stackedInfo.lateral} onReport={reportHandlers.couverture} onIssuesChange={handleIssues} />
         </div>
         <div hidden={view !== "facade"}>
           <ErpFacade
@@ -179,7 +252,7 @@ export function ErpModule() {
             sharedStacked={stackedInfo.stacked}
             sharedFacing={stackedInfo.facing}
             sharedOccupation={occupation}
-            onIssuesChange={handleIssues}
+            onReport={reportHandlers.facade} onIssuesChange={handleIssues}
           />
         </div>
         <div hidden={view !== "distribution"}>
@@ -188,9 +261,28 @@ export function ErpModule() {
             sharedDistribution={distribution}
             sharedStability={stability}
             sharedSleeping={stackedInfo.sleeping === "yes" ? "yes" : undefined}
-            onIssuesChange={handleIssues}
+            onReport={reportHandlers.distribution} onIssuesChange={handleIssues}
           />
         </div>
+        <div hidden={view !== "rapport"} className="erp-report-host">
+          <ErpReport
+            project={project}
+            onProjectChange={setProject}
+            classification={classification}
+            category={category}
+            parts={GROUPS}
+            reports={reports}
+            onGo={(next) => go(next as ErpView)}
+          />
+        </div>
+
+        {nextView && (
+          <div className="erp-next no-print">
+            <button type="button" className="primary-button" onClick={() => go(nextView)}>
+              Partie suivante : {VIEW_TITLE[nextView]}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

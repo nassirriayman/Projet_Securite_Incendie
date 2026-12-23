@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import type { ErpClassification } from "./ErpWorkspace";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, fmt, useAnswers,
-  type Option, type Question,
+  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, fmt, useAnswers,
+  type Option, type Question, type ReportItem,
 } from "./coQuestions";
 
 type Category = 1 | 2 | 3 | 4 | 5;
@@ -27,12 +27,15 @@ const catLabel = (category: Category) => (category === 1 ? "1ʳᵉ catégorie" :
 export function ErpConstruction({
   classification,
   onIssuesChange,
+  onReport,
   onHeightChange,
   onCategoryChange,
   onDistributionChange,
 }: {
   classification: ErpClassification | null;
   onIssuesChange?: (issues: Record<CoSectionId, number>) => void;
+  /** Bilan de la partie pour le rapport ERP. */
+  onReport?: (items: ReportItem[]) => void;
   onHeightChange?: (height: number | undefined) => void;
   onCategoryChange?: (category: number | undefined) => void;
   /** Distribution intérieure (CO 1 § 2), transmise à la partie 06 (CO 21). */
@@ -345,6 +348,7 @@ export function ErpConstruction({
     ...(applicable ? [...co1.questions, ...co4.questions, ...facades.flatMap((facade) => facade.questions), ...co3.questions] : []),
   ];
   const issuesKey = JSON.stringify(countIssues(CO_SECTIONS, all));
+  useReport(all, answers, onReport);
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);

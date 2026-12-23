@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, fmt, useAnswers,
-  type Question,
+  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, fmt, useAnswers,
+  type Question, type ReportItem,
 } from "./coQuestions";
 
 export type StructSectionId = "co11" | "co12" | "co13" | "co14";
@@ -32,6 +32,7 @@ export function ErpStructure({
   sharedPublicHeight,
   stackedTiers,
   onIssuesChange,
+  onReport,
   onOccupationChange,
   onStabilityChange,
 }: {
@@ -42,6 +43,8 @@ export function ErpStructure({
   /** Tiers superposé et degré du plancher d’isolement (CO 9, partie 03). */
   stackedTiers?: StackedInfo;
   onIssuesChange?: (issues: Record<StructSectionId, number>) => void;
+  /** Bilan de la partie pour le rapport ERP. */
+  onReport?: (items: ReportItem[]) => void;
   /** Occupation de tout le bâtiment ou d’une partie, transmise à la partie 06 (CO 21). */
   onOccupationChange?: (occupation: "whole" | "part" | undefined) => void;
   /** Stabilité au feu exigée pour la structure, en heures (0 = aucune exigence), pour les CO 24 et CO 25. */
@@ -314,6 +317,7 @@ export function ErpStructure({
   /* ---------- Synthèse ---------- */
   const all: Question<StructSectionId>[] = [...co11.questions, ...co12.questions, ...co13.questions, ...co14.questions];
   const issuesKey = JSON.stringify(countIssues(STRUCT_SECTIONS, all));
+  useReport(all, answers, onReport);
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);

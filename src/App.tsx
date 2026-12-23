@@ -316,7 +316,7 @@ export default function Home() {
 
   if (currentView === "erp") {
     return (
-      <main className="erp-screen screen-app">
+      <main className="erp-screen">
         <header className="sector-header">
           <button className="sector-back" type="button" onClick={() => setCurrentView("sectors")}><Icon name="back" />Habitation / ERP</button>
           <Image className="sector-logo" src="/qualiconsult-logo.png" alt="Groupe Qualiconsult" width={456} height={256} priority />

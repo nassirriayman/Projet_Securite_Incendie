@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, useAnswers,
-  type Question,
+  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, useAnswers,
+  type Question, type ReportItem,
 } from "./coQuestions";
 
 type YesNo = "yes" | "no";
@@ -35,6 +35,7 @@ export function ErpDistribution({
   sharedStability,
   sharedSleeping,
   onIssuesChange,
+  onReport,
 }: {
   sharedCategory?: number;
   /** traditional, sectors ou compartments (partie 02, déjà corrigé si non autorisé). */
@@ -44,6 +45,8 @@ export function ErpDistribution({
   /** « oui » si la partie 03 a déjà relevé des locaux à sommeil. */
   sharedSleeping?: YesNo;
   onIssuesChange?: (issues: Record<DistribSectionId, number>) => void;
+  /** Bilan de la partie pour le rapport ERP. */
+  onReport?: (items: ReportItem[]) => void;
 }) {
   const [answers, onAnswer] = useAnswers("distribution.answers");
   const builder = (section: DistribSectionId) => createBuilder<DistribSectionId>(section, answers);
@@ -230,6 +233,7 @@ export function ErpDistribution({
   /* ---------- Synthèse ---------- */
   const all: Question<DistribSectionId>[] = [...co23.questions, ...co24.questions, ...co24s.questions, ...co25.questions];
   const issuesKey = JSON.stringify(countIssues(DISTRIB_SECTIONS, all));
+  useReport(all, answers, onReport);
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
