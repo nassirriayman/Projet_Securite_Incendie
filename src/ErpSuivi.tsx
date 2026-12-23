@@ -16,7 +16,7 @@ export const ACTION_LABEL: Record<ActionStatus, string> = { todo: "À traiter", 
 export type FollowUp = { status: ActionStatus; owner: string; due: string; note: string; part: string; article: string; text: string };
 export type Reserve = { id: number; part: string; text: string; status: ActionStatus; owner: string; due: string; note: string };
 export type JournalEntry = { id: number; date: string; kind: string; text: string };
-export const JOURNAL_KINDS = ["Visite", "Étude de plans", "Réunion", "Contre-visite", "Courrier ou avis"];
+export const JOURNAL_KINDS = ["Visite de chantier", "Réunion de chantier", "Point sur un sujet particulier"];
 
 const isStatus = (value: unknown) => value === "todo" || value === "doing" || value === "done";
 const strings = (item: object, keys: string[]) => keys.every((key) => typeof (item as Record<string, unknown>)[key] === "string");
@@ -185,7 +185,7 @@ export function ErpSuivi({ rows, parts, suivi, onGo, onToast }: {
       )}
 
       <section className="panel journal">
-        <header><div><h2>Journal des interventions</h2><p>Visites, réunions et contre-visites. Il figure au rapport.</p></div><button type="button" className="outline-button" onClick={() => setAdding("journal")}><Icon name="plus" />Ajouter une intervention</button></header>
+        <header><div><h2>Journal des interventions</h2><p>Visites, réunions de chantier et points particuliers. Il figure au rapport.</p></div><button type="button" className="outline-button" onClick={() => setAdding("journal")}><Icon name="plus" />Ajouter une intervention</button></header>
         {journal.length === 0 ? <p className="muted">Aucune intervention notée.</p> : (
           <ol className="timeline">
             {journal.map((entry) => (
