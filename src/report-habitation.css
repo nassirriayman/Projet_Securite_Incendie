@@ -1,0 +1,62 @@
+/* Rapport imprimable de la partie Habitation */
+.report-document { display: none; max-width: 900px; margin: 0 auto; color: var(--ink); background: #fff; }
+.report-content { padding: 38px 44px; }
+.report-header { display: flex; align-items: center; gap: 26px; padding-bottom: 22px; border-bottom: 3px solid var(--brand); }
+.report-header img { width: 185px; height: 92px; object-fit: cover; }
+.report-header span { color: var(--brand); font-size: 11.5px; font-weight: 800;   }
+.report-header h1 { margin: 5px 0 0;  font-size: 30px; font-weight: 400; }
+.report-project { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 18px; margin: 24px 0; padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px; background: #fafafa; }
+.report-project small { display: block; margin-bottom: 5px; color: #777b80; font-size: 10px; font-weight: 700;   }
+.report-project strong { display: block; font-size: 12px; }
+.report-summary { display: flex; align-items: center; gap: 14px; padding: 17px 19px; border-radius: 10px; }
+.report-summary.danger { color: #991b1b; border: 1px solid #fecaca; background: var(--red-soft); }
+.report-summary.success { color: var(--ok); border: 1px solid #bbf7d0; background: #f0fdf4; }
+.report-summary .icon { width: 25px; height: 25px; }
+.report-summary strong, .report-summary span { display: block; }
+.report-summary strong { font-size: 13px; }
+.report-summary span { margin-top: 3px; color: #686b70; font-size: 11.5px; }
+.report-issues { margin: 24px 0 0; padding: 0; list-style: none; }
+.report-issues li { display: grid; grid-template-columns: 40px 1fr; gap: 15px; margin-bottom: 12px; padding: 16px 18px; break-inside: avoid; border: 1px solid #fecaca; border-left: 5px solid var(--red); border-radius: 8px; background: #fffafa; }
+.report-issues li > span { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--red); font-size: 11.5px; font-weight: 800; }
+.report-issues small { color: var(--red); font-size: 10px; font-weight: 800;   }
+.report-issues h2 { margin: 4px 0 5px; color: #991b1b; font-size: 13px; }
+.report-issues p { margin: 0; color: #4b4d51; font-size: 11.5px; line-height: 1.5; }
+.report-empty { margin: 28px 0; padding: 35px; border: 1px dashed #bbf7d0; color: var(--ok); text-align: center; }
+.report-footer { display: flex; justify-content: space-between; margin-top: 30px; padding-top: 14px; border-top: 1px solid var(--line); color: #777b80; font-size: 10px; }
+.report-footer strong { color: var(--red); }
+.report-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 22px 0 27px; }
+.report-kpis > div { padding: 14px 15px; border-radius: 8px; border-top: 4px solid currentColor; background: #fafafa; }
+.report-kpis strong, .report-kpis span { display: block; }
+.report-kpis strong {  font-size: 25px; font-weight: 400; }
+.report-kpis span { margin-top: 4px; color: #55585d; font-size: 10px; font-weight: 700;   }
+.report-kpis .success { color: var(--ok); background: #f0fdf4; }
+.report-kpis .warning { color: #a85d08; background: #fff8eb; }
+.report-kpis .danger { color: var(--red); background: var(--red-soft); }
+.report-section { margin-top: 26px; }
+.report-section > header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 0 0 10px; border-bottom: 2px solid currentColor; break-after: avoid; }
+.report-section > header span { display: block; color: #74777c; font-size: 9.5px; font-weight: 700;   }
+.report-section > header h2 { margin: 4px 0 0;  font-size: 20px; font-weight: 400; }
+.report-section > header > strong { min-width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--ok); font-size: 10.5px; }
+.report-section.success { color: var(--ok); }
+.report-section.warning { color: #a85d08; }
+.report-section.danger { color: var(--red); }
+.report-section.warning > header > strong { background: #c66a05; }
+.report-section.danger > header > strong { background: var(--red); }
+.report-entry-list article { display: grid; grid-template-columns: 27px minmax(0,1fr); gap: 11px; padding: 12px 2px; border-bottom: 1px solid #e8e8e9; break-inside: avoid; color: var(--ink); }
+.report-entry-icon { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--ok); }
+.report-section.warning .report-entry-icon { background: #c66a05; }
+.report-section.danger .report-entry-icon { background: var(--red); }
+.report-entry-icon .icon { width: 13px; }
+.report-entry-list small { color: var(--ok); font-size: 9.5px; font-weight: 800;   }
+.report-section.warning .report-entry-list small { color: #a85d08; }
+.report-section.danger .report-entry-list small { color: var(--red); }
+.report-entry-list h3 { margin: 3px 0 3px; color: #292b2e; font-size: 11.5px; }
+.report-entry-list p { margin: 0; color: #55585d; font-size: 10.5px; line-height: 1.45; }
+.report-section-empty { margin: 12px 0; padding: 12px; color: #666a70; background: #fafafa; font-size: 10.5px; }
+@media print { @page { size: A4; margin: 12mm; } html, body { background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.screen-app { display: none !important; }
+.report-document { display: block; max-width: none; padding: 0; }
+.report-content { padding: 0; }
+.report-header img { width: 160px; height: 78px; }
+.report-project, .report-summary, .report-issues li { break-inside: avoid; }
+.report-footer { position: running(reportFooter); } }

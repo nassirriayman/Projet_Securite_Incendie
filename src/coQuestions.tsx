@@ -1,5 +1,6 @@
 import { useEffect, useId, type ReactNode } from "react";
 import { usePersistentState } from "./persist";
+import { Badge, type BadgeTone } from "./ui";
 
 /* ------------------------------------------------------------------ */
 /*  Moteur de questions partagé par les parties ERP (CO 1 à CO 10…)    */
@@ -118,6 +119,18 @@ export function createBuilder<S extends string>(section: S, answers: Record<stri
 /*  Affichage                                                          */
 /* ------------------------------------------------------------------ */
 
+const RESULT_BADGE: Record<Status, { tone: BadgeTone; label: string }> = {
+  ok: { tone: "ok", label: "Conforme" },
+  nc: { tone: "nc", label: "Non conforme" },
+  info: { tone: "info", label: "À noter" },
+  todo: { tone: "open", label: "Exigence" },
+};
+/** Le badge dit déjà le verdict : on ne le répète pas dans la phrase. */
+const withoutVerdict = (text: string) => {
+  const rest = text.replace(/^(Non conforme : |Conforme — |Conforme$|Exigence : |exigence : )/, "").replace(/^exigence : /, "");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+};
+
 export function QuestionList({
   questions,
   answers,
@@ -136,7 +149,7 @@ export function QuestionList({
         const value = answers[question.id];
         const titleId = `${listId}-${question.id}`;
         return (
-          <div className={`co-q ${question.nested ? "nested" : ""}`} key={question.id}>
+          <div className={`co-q ${question.nested ? "nested" : ""}`} data-key={question.id} data-state={value === undefined ? "open" : question.result?.status ?? "answered"} key={question.id}>
             <span className="co-q-index">{question.nested ? "↳" : String(index).padStart(2, "0")}</span>
             <div className="co-q-copy">
               <h3 id={titleId}>{question.label}</h3>
@@ -199,8 +212,9 @@ export function QuestionList({
             </div>
             {question.result && (
               <p className={`co-q-result ${question.result.status}`}>
+                <Badge tone={RESULT_BADGE[question.result.status].tone}>{RESULT_BADGE[question.result.status].label}</Badge>
+                <span>{withoutVerdict(question.result.text)}</span>
                 <small>{question.article}</small>
-                {question.result.text}
               </p>
             )}
           </div>
@@ -252,7 +266,7 @@ export function SummaryAside({
     <aside className="erp-calculation co-summary">
       <small>{kicker}</small>
       <h2>Non-conformités</h2>
-      <strong>{active ? nonConformities.length : "—"}</strong>
+      <strong className={active && nonConformities.length ? "nc" : ""}>{active ? nonConformities.length : "–"}</strong>
       <span>{active ? `${conformCount} conforme(s) · ${remaining} question(s) sans réponse` : "Analyse en attente"}</span>
 
       <div className="erp-calculation-rows">
@@ -300,6 +314,8 @@ export type ReportNote = { article: string; status: "alert" | "info"; text: stri
 /** Une ligne du rapport : une question (avec sa réponse et son résultat) ou une conclusion (note). */
 export type ReportItem = {
   kind: "question" | "note";
+  /** Identifiant de la question dans sa partie, pour y revenir depuis le suivi ou la recherche. */
+  id: string;
   article: string;
   label: string;
   answer: string | null;
@@ -330,6 +346,7 @@ export function useReport(
       const owner = ownerOf?.(question.id);
       return {
         kind: "question",
+        id: question.id,
         article: owner ? `${question.article} · ${owner}` : question.article,
         label: question.label,
         answer: answerText(question, answers[question.id]),
@@ -338,7 +355,7 @@ export function useReport(
       };
     });
   notes.forEach((note) => {
-    if (note) items.push({ kind: "note", article: note.article, label: "", answer: null, status: note.status, text: note.text });
+    if (note) items.push({ kind: "note", id: "", article: note.article, label: "", answer: null, status: note.status, text: note.text });
   });
   const key = JSON.stringify(items);
   useEffect(() => {

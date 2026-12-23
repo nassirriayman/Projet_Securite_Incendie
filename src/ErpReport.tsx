@@ -1,4 +1,5 @@
 import type { ReportItem } from "./coQuestions";
+import { ACTION_LABEL, followKey, shortDate, withSubject, type JournalEntry, type SuiviRow } from "./ErpSuivi";
 import { ERP_TYPES, type ErpClassification } from "./ErpWorkspace";
 
 /** Informations du projet, saisies une fois et reprises en tête du rapport. */
@@ -15,10 +16,10 @@ export const EMPTY_PROJECT: ErpProject = { name: "", address: "", client: "", vi
 
 export type ReportPart = { view: string; number: string; title: string; subtitle: string };
 
-const categoryLabel = (category?: number | null) =>
+export const categoryLabel = (category?: number | null) =>
   !category ? "À déterminer" : category === 1 ? "1ʳᵉ catégorie" : `${category}ᵉ catégorie`;
 
-const typeLabel = (type?: string) => {
+export const typeLabel = (type?: string) => {
   if (!type) return "À déterminer";
   const known = ERP_TYPES.find((item) => item.code === type);
   return known ? `Type ${known.code} — ${known.label}` : type;
@@ -40,6 +41,34 @@ export function partProgress(items: ReportItem[] = []) {
   return { total, answered, nc, alerts, complete: total > 0 && answered === total };
 }
 
+/** Suivi de l’action corrective, sous la non-conformité. Il ne change pas le verdict. */
+function FollowLine({ row }: { row?: SuiviRow }) {
+  if (!row || (row.status === "todo" && !row.owner && !row.due && !row.note)) return null;
+  return (
+    <span>
+      Suivi : {ACTION_LABEL[row.status].toLowerCase()}{row.owner && `, ${row.owner}`}{row.due && `, échéance le ${shortDate(row.due)}`}.{row.note && ` ${row.note}`}
+    </span>
+  );
+}
+
+/** Champs du dossier, utilisés dans la vue d’ensemble et au rapport. */
+export function ProjectFields({ project, onChange }: { project: ErpProject; onChange: (next: ErpProject) => void }) {
+  const field = (key: keyof ErpProject) => ({
+    value: project[key],
+    onChange: (event: { target: { value: string } }) => onChange({ ...project, [key]: event.target.value }),
+  });
+  return (
+    <div className="form-grid">
+      <label><span>Nom de l’établissement</span><input {...field("name")} placeholder="Ex. : Médiathèque municipale" /></label>
+      <label><span>Adresse</span><input {...field("address")} placeholder="Rue, code postal, ville" /></label>
+      <label><span>Maître d’ouvrage</span><input {...field("client")} /></label>
+      <label><span>Date de la visite ou de l’étude</span><input type="date" {...field("visitDate")} /></label>
+      <label><span>Rédigé par</span><input {...field("author")} placeholder="Nom du contrôleur" /></label>
+      <label className="wide"><span>Observations générales</span><textarea rows={3} {...field("notes")} placeholder="Documents consultés, réserves, points à revoir…" /></label>
+    </div>
+  );
+}
+
 export function ErpReport({
   project,
   onProjectChange,
@@ -47,6 +76,8 @@ export function ErpReport({
   category,
   parts,
   reports: allReports,
+  rows,
+  journal,
   lastArticle,
   onGo,
 }: {
@@ -57,15 +88,12 @@ export function ErpReport({
   category?: number;
   parts: ReportPart[];
   reports: Record<string, ReportItem[]>;
+  rows: SuiviRow[];
+  journal: JournalEntry[];
   /** Dernier article couvert, par exemple « CO 25 ». */
   lastArticle: string;
   onGo: (view: string) => void;
 }) {
-  const field = (key: keyof ErpProject) => ({
-    value: project[key],
-    onChange: (event: { target: { value: string } }) => onProjectChange({ ...project, [key]: event.target.value }),
-  });
-
   const notApplicable = category === 5;
   // En 5ᵉ catégorie, les articles CO ne s’appliquent pas : on ne garde que les points à lever.
   const reports: Record<string, ReportItem[]> = notApplicable
@@ -79,10 +107,10 @@ export function ErpReport({
     open: allItems.filter((item) => item.kind === "question" && item.answer === null).length,
   };
   const alerts = [
-    ...(classification?.alerts ?? []).map((text) => ({ where: "01 · Classement", article: "", text })),
+    ...(classification?.alerts ?? []).map((text) => ({ where: "01 Classement", article: "", text })),
     ...parts.flatMap((part) => (reports[part.view] ?? [])
       .filter((item) => item.status === "alert")
-      .map((item) => ({ where: `${part.number} · ${part.title}`, article: item.article, text: item.text ?? "" }))),
+      .map((item) => ({ where: `${part.number} ${part.title}`, article: item.article, text: item.text ?? "" }))),
   ];
   const answered = allItems.filter((item) => item.answer !== null).length;
   // Provisoire tant que la catégorie manque, qu’une question reste ouverte ou qu’un point est à lever.
@@ -91,27 +119,20 @@ export function ErpReport({
     totals.open > 0 && `${totals.open} question${totals.open > 1 ? "s restent" : " reste"} sans réponse`,
     alerts.length > 0 && `${alerts.length} point${alerts.length > 1 ? "s sont" : " est"} à lever`,
   ].filter(Boolean).join(", ");
+  const reserves = rows.filter((row) => row.kind === "reserve");
   const today = new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
   return (
     <section className="erp-builder erp-report">
       <header className="erp-builder-heading no-print">
-        <span>Synthèse de l’analyse</span>
-        <h1>Rapport ERP</h1>
-        <p>Toutes les non-conformités relevées dans toutes les parties, prêtes à imprimer ou à enregistrer en PDF.</p>
+        <h1>Rapport</h1>
+        <p>Relisez le document, puis imprimez-le ou enregistrez-le en PDF.</p>
       </header>
 
       <section className="erp-question-card erp-report-form no-print" aria-labelledby="erp-project-title">
         <h2 id="erp-project-title">Identification du projet</h2>
         <p>Ces informations apparaissent en tête du rapport. Elles sont enregistrées avec l’analyse.</p>
-        <div className="erp-report-fields">
-          <label><span>Nom de l’établissement</span><input {...field("name")} placeholder="Ex. : Médiathèque municipale" /></label>
-          <label><span>Adresse</span><input {...field("address")} placeholder="Rue, code postal, ville" /></label>
-          <label><span>Maître d’ouvrage</span><input {...field("client")} /></label>
-          <label><span>Date de la visite ou de l’étude</span><input type="date" {...field("visitDate")} /></label>
-          <label><span>Rédigé par</span><input {...field("author")} placeholder="Nom du contrôleur" /></label>
-          <label className="wide"><span>Observations générales</span><textarea rows={3} {...field("notes")} placeholder="Documents consultés, réserves, points à revoir…" /></label>
-        </div>
+        <ProjectFields project={project} onChange={onProjectChange} />
         <div className="erp-report-actions">
           <button type="button" className="primary-button" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button>
           {missing && <span>Rapport provisoire : {missing}.</span>}
@@ -122,9 +143,9 @@ export function ErpReport({
         <header className="erp-report-head">
           <img src={`${import.meta.env.BASE_URL}qualiconsult-logo.png`} alt="Groupe Qualiconsult" width={160} height={90} />
           <div>
-            <span>Sécurité incendie · Établissement recevant du public</span>
-            <h2>Rapport de vérification — dispositions constructives</h2>
-            <p>Règlement de sécurité contre l’incendie (arrêté du 25 juin 1980 modifié) · articles GN, PE 2 et CO 1 à {lastArticle}</p>
+            <span>Sécurité incendie, établissement recevant du public</span>
+            <h2>Rapport de vérification des dispositions constructives</h2>
+            <p>Règlement de sécurité contre l’incendie (arrêté du 25 juin 1980 modifié), articles GN, PE 2 et CO 1 à {lastArticle}</p>
           </div>
         </header>
 
@@ -172,7 +193,7 @@ export function ErpReport({
             <thead><tr><th>Partie</th><th>Articles</th><th>Réponses</th><th>Non-conformités</th></tr></thead>
             <tbody>
               <tr>
-                <td><button type="button" className="erp-report-link" onClick={() => onGo("classement")}>01 · Classement</button></td>
+                <td><button type="button" className="erp-report-link" onClick={() => onGo("classement")}>01 Classement</button></td>
                 <td>GN, PE 2</td>
                 <td>{classification?.category ? "Classé" : "À compléter"}</td>
                 <td>—</td>
@@ -181,7 +202,7 @@ export function ErpReport({
                 const progress = partProgress(reports[part.view]);
                 return (
                   <tr key={part.view}>
-                    <td><button type="button" className="erp-report-link" onClick={() => onGo(part.view)}>{part.number} · {part.title}</button></td>
+                    <td><button type="button" className="erp-report-link" onClick={() => onGo(part.view)}>{part.number} {part.title}</button></td>
                     <td>{part.subtitle.replace("Articles ", "")}</td>
                     <td>{progress.total ? `${progress.answered} / ${progress.total}` : "—"}</td>
                     <td className={progress.nc ? "nc" : ""}>{progress.total ? progress.nc : "—"}</td>
@@ -208,13 +229,14 @@ export function ErpReport({
               if (!items.length) return null;
               return (
                 <div className="erp-report-group" key={part.view}>
-                  <h4>{part.number} · {part.title} <small>{part.subtitle}</small></h4>
+                  <h4>{part.number} {part.title} <small>{part.subtitle}</small></h4>
                   <ol className="erp-report-list nc">
                     {items.map((item, index) => (
                       <li key={`${item.article}-${index}`}>
                         <small>{item.article}</small>
-                        <strong>{item.text}</strong>
-                        <span>Constat : {item.label} → {item.answer}</span>
+                        <strong>{withSubject(item)}</strong>
+                        <span>Constat : {item.label} Réponse : {item.answer}.</span>
+                        <FollowLine row={rows.find((row) => row.key === followKey(part.view, item))} />
                       </li>
                     ))}
                   </ol>
@@ -232,7 +254,7 @@ export function ErpReport({
               if (!items.length) return null;
               return (
                 <div className="erp-report-group" key={part.view}>
-                  <h4>{part.number} · {part.title}</h4>
+                  <h4>{part.number} {part.title}</h4>
                   <ul className="erp-report-list info">
                     {items.map((item, index) => (
                       <li key={`${item.article}-${index}`}><small>{item.article}</small><strong>{item.text}</strong></li>
@@ -252,13 +274,31 @@ export function ErpReport({
               if (!items.length) return null;
               return (
                 <div className="erp-report-group" key={part.view}>
-                  <h4>{part.number} · {part.title}</h4>
+                  <h4>{part.number} {part.title}</h4>
                   <ul className="erp-report-open">
                     {items.map((item, index) => <li key={`${item.article}-${index}`}><b>{item.article}</b> {item.label}</li>)}
                   </ul>
                 </div>
               );
             })}
+          </section>
+        )}
+
+        {reserves.length > 0 && (
+          <section className="erp-report-section">
+            <h3>Réserves complémentaires</h3>
+            <ul className="erp-report-list">
+              {reserves.map((row) => <li key={row.key}><small>{parts.find((part) => part.view === row.part)?.title ?? "Général"}</small><strong>{row.text}</strong><FollowLine row={row} /></li>)}
+            </ul>
+          </section>
+        )}
+
+        {journal.length > 0 && (
+          <section className="erp-report-section">
+            <h3>Interventions</h3>
+            <table className="erp-report-table"><tbody>
+              {[...journal].sort((a, b) => a.date.localeCompare(b.date)).map((entry) => <tr key={entry.id}><td>{shortDate(entry.date)}</td><td>{entry.kind}</td><td>{entry.text}</td></tr>)}
+            </tbody></table>
           </section>
         )}
 

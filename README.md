@@ -13,8 +13,11 @@ Site en ligne : <https://nassirriayman.github.io/Projet_Securite_Incendie/>
 1. On répond à des questions sur le bâtiment. Seules les questions utiles s’affichent, selon les réponses précédentes.
 2. Chaque réponse donne un résultat d’une ligne, avec l’article : **conforme**, **non conforme** ou **information**.
 3. Les réponses déjà données sont reprises d’une partie à l’autre (hauteur, catégorie, mode de distribution, stabilité au feu…), pour ne jamais poser deux fois la même question.
-4. La partie **08 · Rapport** rassemble l’identification du projet, le classement, l’avancement et toutes les non-conformités. Elle s’imprime en A4 ou s’enregistre en PDF.
-5. Tout est **enregistré automatiquement dans le navigateur**. Rien n’est envoyé sur Internet : il n’y a ni serveur ni base de données. Les boutons **Exporter / Importer** permettent de sauvegarder une analyse dans un fichier `.json` et de la rouvrir sur un autre poste.
+4. La **vue d’ensemble** montre une coupe du bâtiment : chaque partie du règlement y est colorée selon son état, et un clic l’ouvre. Elle indique aussi la prochaine étape.
+5. L’écran **Non-conformités et suivi** permet de noter le responsable, l’échéance et l’observation de chaque écart, d’ajouter des réserves et de tenir le journal des interventions. Le suivi ne change jamais un verdict.
+6. La **recherche** (Ctrl + K) mène à un article ou à une question.
+7. La partie **Rapport** rassemble l’identification du projet, le classement, l’avancement et toutes les non-conformités. Elle s’imprime en A4 ou s’enregistre en PDF.
+8. Tout est **enregistré automatiquement dans le navigateur**. Rien n’est envoyé sur Internet : il n’y a ni serveur ni base de données. Les boutons **Exporter / Importer** permettent de sauvegarder une analyse dans un fichier `.json` et de la rouvrir sur un autre poste.
 
 ## Organisation du code (dossier `src`)
 
@@ -32,11 +35,16 @@ Site en ligne : <https://nassirriayman.github.io/Projet_Securite_Incendie/>
 | `ErpCouverture.tsx` | 05 · Couvertures (CO 16 à CO 18). |
 | `ErpFacade.tsx` | 06 · Façades (CO 19 à CO 22). |
 | `ErpDistribution.tsx` | 07 · Distribution intérieure (CO 23 à CO 25). |
-| `ErpReport.tsx` | 08 · Rapport imprimable. |
+| `ErpDashboard.tsx` | Vue d’ensemble : coupe du bâtiment, indicateurs, prochaine étape. |
+| `ErpSuivi.tsx` | Non-conformités, actions correctives, réserves et journal. |
+| `ErpSearch.tsx` | Recherche rapide. |
+| `ErpReport.tsx` | Rapport imprimable. |
+| `ui.tsx` | Briques visuelles communes : icônes, badges de statut, fenêtres. |
 | `coQuestions.tsx` | **Moteur commun** des questionnaires : types de questions (oui/non, nombre, choix), résultats, synthèse, bilan pour le rapport. |
 | `ErpErrorBoundary.tsx` | Écran de secours si une analyse enregistrée est abîmée. |
 | `persist.ts` | Enregistrement automatique dans le navigateur, export et import des analyses. |
-| `style.css` | Apparence (ordinateur, tablette, téléphone, impression). |
+| `style.css` | Apparence de tout le site (ordinateur, tablette, téléphone, impression). |
+| `report-habitation.css` | Apparence du rapport Habitation imprimé. |
 
 ### Ajouter un nouvel article ERP
 
@@ -48,6 +56,12 @@ Chaque partie suit le même modèle :
 4. dans `ErpModule.tsx`, ajouter le nom de la partie au type `ErpView`, une ligne dans la liste `GROUPS` et le bloc qui l’affiche.
 
 Les numéros, l’affichage, le comptage des non-conformités, l’avancement, l’enregistrement et le rapport fonctionnent alors tout seuls.
+
+## Règles de design
+
+- **Rouge** : uniquement une non-conformité (et le logo). **Vert** : conforme. **Ambre** : à vérifier. **Bleu** : actions et réponses choisies.
+- Un statut est toujours écrit avec une icône et un mot, jamais avec la couleur seule.
+- Les couleurs sont définies une seule fois, en haut de `style.css`.
 
 ## Mise en ligne
 

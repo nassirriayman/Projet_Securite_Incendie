@@ -10,6 +10,8 @@ import {
 } from "./regulations";
 import { ErpModule } from "./ErpModule";
 import { ErpErrorBoundary } from "./ErpErrorBoundary";
+import { ERP_STORAGE_PREFIX } from "./persist";
+import { Icon } from "./ui";
 
 function Image({ src, alt, priority: _priority, ...props }: {
   src: string;
@@ -113,23 +115,6 @@ function classify(project: ProjectState): { family: string; familyKey: "1" | "2"
   return { family: "3e famille B", familyKey: "3B", detail: `Condition(s) de la 3e famille A non remplie(s) : ${reasons.join(", ")}.`, tone: "warning" };
 }
 
-function Icon({ name }: { name: "home" | "report" | "save" | "arrow" | "check" | "alert" | "menu" | "close" | "habitation" | "erp" | "back" }) {
-  const paths = {
-    home: <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5M9 21v-7h6v7" /></>,
-    report: <><path d="M6 2h9l4 4v16H6z" /><path d="M14 2v5h5M9 12h6M9 16h6" /></>,
-    save: <><path d="M5 3h12l2 2v16H5z" /><path d="M8 3v6h8V3M8 21v-7h8v7" /></>,
-    arrow: <><path d="M5 12h14M14 7l5 5-5 5" /></>,
-    check: <path d="m5 12 4 4L19 6" />,
-    alert: <><path d="M12 3 2.7 20h18.6z" /><path d="M12 9v4M12 17h.01" /></>,
-    menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
-    close: <><path d="m6 6 12 12M18 6 6 18" /></>,
-    habitation: <><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-7h6v7" /><path d="M9 10h.01M15 10h.01" /></>,
-    erp: <><path d="M3 21h18M5 21V7h14v14M8 7V3h8v4M8 11h2M14 11h2M8 15h2M14 15h2M11 21v-4h2v4" /></>,
-    back: <><path d="M19 12H5M10 7l-5 5 5 5" /></>,
-  };
-  return <svg aria-hidden="true" className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
-}
-
 function Choice({ value, selected, onSelect }: { value: string; selected: boolean; onSelect: () => void }) {
   return <button className={`choice ${selected ? "selected" : ""}`} onClick={onSelect} type="button"><span className="choice-dot" />{value}</button>;
 }
@@ -154,13 +139,34 @@ function ReportSection({ title, subtitle, tone, entries }: { title: string; subt
   </section>;
 }
 
+type Screen = "welcome" | "habitation" | "erp";
+const SCREEN_KEY = "app.screen";
+/** Après un rechargement, on revient sur l’écran ouvert et non à l’accueil. */
+function readScreen(): Screen {
+  try {
+    const stored = window.sessionStorage.getItem(SCREEN_KEY);
+    return stored === "habitation" || stored === "erp" ? stored : "welcome";
+  } catch { return "welcome"; }
+}
+/** Nom du dossier ERP en cours, pour proposer de le reprendre. Vide si aucune analyse n’est commencée. */
+function currentErpName(): string {
+  try {
+    if (!Object.keys(window.localStorage).some((key) => key.startsWith(ERP_STORAGE_PREFIX) && !key.includes("menu."))) return "";
+    const project = JSON.parse(window.localStorage.getItem(`${ERP_STORAGE_PREFIX}project`) ?? "{}") as { name?: unknown } | null;
+    return typeof project?.name === "string" && project.name ? project.name : "Dossier sans nom";
+  } catch { return ""; }
+}
+
 export default function Home() {
   const [project, setProject] = useState<ProjectState>(initialProject);
   const [answers, setAnswers] = useState<ModuleAnswers>(initialModuleAnswers);
   const [active, setActive] = useState("classification");
   const [saved, setSaved] = useState(true);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [currentView, setCurrentView] = useState<"welcome" | "sectors" | "habitation" | "erp">("welcome");
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia("(min-width: 981px)").matches);
+  const [currentView, setCurrentView] = useState<Screen>(readScreen);
+  useEffect(() => {
+    try { window.sessionStorage.setItem(SCREEN_KEY, currentView); } catch { /* sans mémoire de l’écran */ }
+  }, [currentView]);
   const result = useMemo(() => classify(project), [project]);
 
   const compliance = useMemo(() => {
@@ -248,83 +254,43 @@ export default function Home() {
   const activeModule = useMemo(() => getModuleConfig(active, compliance.context, answers), [active, answers, compliance.context]);
   const activeIssueCount = compliance.counts[active] ?? 0;
 
-  const startAnalysis = () => {
-    setCurrentView("sectors");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
   const openHabitation = () => {
     setActive("classification");
-    setSidebarOpen(false);
     setCurrentView("habitation");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0 });
   };
 
   if (currentView === "welcome") {
+    const erpName = currentErpName();
     return (
-      <main className="welcome-screen screen-app">
-        <section className="site-hero welcome-hero">
-          <figure className="site-hero-visual">
-            <Image src="/hero-securite-incendie-qualiconsult.webp" alt="Visualisation des dispositifs de sécurité incendie d’un bâtiment d’habitation" width={1659} height={948} priority />
-          </figure>
-          <div className="site-hero-copy">
-            <div className="hero-brand-card"><Image className="hero-brand-logo" src="/qualiconsult-logo.png" alt="Groupe Qualiconsult" width={456} height={256} priority /></div>
-            <span className="eyebrow">Arrêté du 31 janvier 1986 modifié</span>
-            <h1>Projet<br /><em>Sécurité incendie</em></h1>
-            <p><strong>Un outil d’aide à l’analyse réglementaire</strong> pour vérifier les exigences applicables, repérer immédiatement les non-conformités et sécuriser chaque projet d’habitation.</p>
-            <div className="hero-actions">
-              <button className="hero-cta" type="button" onClick={startAnalysis}>Démarrer l’analyse<Icon name="arrow" /></button>
-              <span>Étude enregistrée automatiquement</span>
-            </div>
+      <main className="home screen-app">
+        <div className="home-copy">
+          <Image className="home-logo" src="/qualiconsult-logo.png" alt="Groupe Qualiconsult" width={456} height={256} />
+          <div>
+            <h1>Contrôle de la sécurité incendie</h1>
+            <p>Répondez aux questions, l’outil applique les articles et relève les non-conformités.</p>
           </div>
-        </section>
-      </main>
-    );
-  }
-
-  if (currentView === "sectors") {
-    return (
-      <main className="sector-screen screen-app">
-        <header className="sector-header">
-          <button className="sector-back" type="button" onClick={() => setCurrentView("welcome")}><Icon name="back" />Retour à l’accueil</button>
-          <Image className="sector-logo" src="/qualiconsult-logo.png" alt="Groupe Qualiconsult" width={456} height={256} priority />
-          <span className="sector-header-spacer" aria-hidden="true" />
-        </header>
-        <section className="sector-content">
-          <span className="eyebrow">Projet Sécurité Incendie</span>
-          <h1>Choisissez votre type de bâtiment</h1>
-          <p>Sélectionnez le domaine réglementaire à analyser.</p>
-          <div className="sector-grid">
-            <button className="sector-card habitation-card" type="button" onClick={openHabitation}>
-              <span className="sector-card-icon"><Icon name="habitation" /></span>
-              <span className="sector-card-status">Questionnaire disponible</span>
-              <strong>Habitation</strong>
-              <small>Arrêté du 31 janvier 1986 modifié</small>
-              <span className="sector-card-action">Ouvrir l’analyse <Icon name="arrow" /></span>
+          <div className="home-choices">
+            <h2>Quel bâtiment contrôlez-vous ?</h2>
+            <button type="button" className="home-choice erp-card" onClick={() => { setCurrentView("erp"); window.scrollTo({ top: 0 }); }}>
+              <Icon name="erp" /><span><strong>Établissement recevant du public</strong><small>{erpName ? `Reprendre : ${erpName}` : "Règlement du 25 juin 1980, articles CO 1 à CO 25"}</small></span><Icon name="arrow" />
             </button>
-            <button className="sector-card erp-card" type="button" onClick={() => setCurrentView("erp")}>
-              <span className="sector-card-icon"><Icon name="erp" /></span>
-              <span className="sector-card-status">Nouveau module</span>
-              <strong>ERP</strong>
-              <small>Établissements recevant du public</small>
-              <span className="sector-card-action">Accéder à l’espace <Icon name="arrow" /></span>
+            <button type="button" className="home-choice habitation-card" onClick={openHabitation}>
+              <Icon name="habitation" /><span><strong>Habitation</strong><small>Arrêté du 31 janvier 1986 modifié</small></span><Icon name="arrow" />
             </button>
           </div>
-        </section>
+          <p className="home-note">Vos réponses s’enregistrent dans ce navigateur. Rien n’est envoyé sur Internet.</p>
+        </div>
+        <Image className="home-visual" src="/hero-securite-incendie-qualiconsult.webp" alt="Coupe d’un bâtiment montrant les escaliers et les conduits de désenfumage" width={1659} height={948} />
       </main>
     );
   }
 
   if (currentView === "erp") {
     return (
-      <main className="erp-screen">
-        <header className="sector-header">
-          <button className="sector-back" type="button" onClick={() => setCurrentView("sectors")}><Icon name="back" />Habitation / ERP</button>
-          <Image className="sector-logo" src="/qualiconsult-logo.png" alt="Groupe Qualiconsult" width={456} height={256} priority />
-          <button className="sector-home" type="button" onClick={() => setCurrentView("welcome")} aria-label="Revenir à la page de garde" title="Revenir à la page de garde"><Icon name="home" /></button>
-        </header>
-        <ErpErrorBoundary><ErpModule /></ErpErrorBoundary>
-      </main>
+      <div className="erp-screen">
+        <ErpErrorBoundary><ErpModule onHome={() => { setCurrentView("welcome"); window.scrollTo({ top: 0 }); }} /></ErpErrorBoundary>
+      </div>
     );
   }
 
@@ -339,7 +305,7 @@ export default function Home() {
         <nav aria-label="Modules de l’étude">
           <p className="nav-label">Étude réglementaire</p>
           {chapters.map((chapter) => (
-            <button className={`nav-item ${active === chapter.id ? "active" : ""} ${compliance.counts[chapter.id] ? "has-danger" : ""}`} key={chapter.id} onClick={() => setActive(chapter.id)} type="button">
+            <button className={`nav-item ${active === chapter.id ? "active" : ""} ${compliance.counts[chapter.id] ? "has-danger" : ""}`} key={chapter.id} onClick={() => { setActive(chapter.id); if (window.matchMedia("(max-width: 980px)").matches) setSidebarOpen(false); window.scrollTo({ top: 0 }); }} type="button">
               <span className="nav-number">{chapter.number}</span><span><strong>{chapter.title}</strong><small>{chapter.subtitle}</small></span><em>{chapter.articles}</em>
               {!!compliance.counts[chapter.id] && <span className="nav-danger" aria-label={`${compliance.counts[chapter.id]} non-conformité${compliance.counts[chapter.id] > 1 ? "s" : ""}`}>{compliance.counts[chapter.id]}</span>}
             </button>
@@ -350,7 +316,7 @@ export default function Home() {
 
       <main className="main">
         <header className="topbar">
-          <div className="breadcrumbs">{!sidebarOpen && <button className="sidebar-reopen" type="button" onClick={() => setSidebarOpen(true)} aria-label="Ouvrir la barre latérale"><Icon name="menu" />Menu</button>}<button type="button" onClick={() => { setCurrentView("sectors"); window.scrollTo({ top: 0, behavior: "smooth" }); }} aria-label="Revenir au choix Habitation ou ERP" title="Revenir au choix Habitation ou ERP"><Icon name="home" /></button><span>/</span><span>Qualiconsult Habitations</span><span>/</span><strong>{activeChapter.title}</strong></div>
+          <div className="breadcrumbs">{!sidebarOpen && <button className="sidebar-reopen" type="button" onClick={() => setSidebarOpen(true)} aria-label="Ouvrir la barre latérale"><Icon name="menu" />Menu</button>}<button type="button" onClick={() => { setCurrentView("welcome"); window.scrollTo({ top: 0 }); }} aria-label="Revenir à l’accueil" title="Revenir à l’accueil"><Icon name="home" /></button><span>/</span><span>Habitation</span><span>/</span><strong>{activeChapter.title}</strong></div>
           <div className="top-actions"><span className={`save-state ${saved ? "saved" : ""}`}><Icon name="save" />{saved ? "Enregistré" : "Enregistrement…"}</span><button className="outline-button" type="button" onClick={() => window.print()}><Icon name="report" />Rapport PDF</button></div>
         </header>
 
