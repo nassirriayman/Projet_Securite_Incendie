@@ -633,3 +633,11 @@ select { cursor: pointer; }
   .erp-report-head { flex-direction: row !important; align-items: center !important; }
   .erp-report-table th:nth-child(2), .erp-report-table td:nth-child(2) { display: table-cell !important; }
 }
+
+/* ---------- Groupement : une carte par exploitation ---------- */
+.gn-exploitation > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.gn-exploitation > header h2 { font-size: 18px; font-weight: 600; }
+.gn-exploitation > h3 { margin: 22px 0 12px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 15.5px; font-weight: 600; }
+.gn-exploitation > h3 small { margin-left: 6px; color: var(--ink-3); font-size: 13.5px; font-weight: 400; }
+.gn-exploitation > .gn-row-result { margin-top: 18px; padding: 10px 12px; border-radius: var(--radius); background: var(--sunken); }
+.gn-exploitation > .erp-inline-warning { margin-top: 14px; }

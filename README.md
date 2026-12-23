@@ -28,6 +28,7 @@ Site en ligne : <https://nassirriayman.github.io/Projet_Securite_Incendie/>
 | `regulations.ts` | Règles de la partie Habitation (questions et résultats de chaque module). |
 | `ErpModule.tsx` | « Chef d’orchestre » de l’ERP : menu latéral, avancement, partage des réponses entre parties, export / import. |
 | `ErpWorkspace.tsx` | 01 · Classement : type, effectif et catégorie (seuils du PE 2). |
+| `ErpTypeForm.tsx` | Questions et calcul de l’effectif propres à chaque type (J à Y). Utilisé pour un ERP seul et pour chaque exploitation d’un groupement. |
 | `ErpGroupement.tsx` | Plusieurs exploitations dans un même bâtiment (GN 2). |
 | `ErpConstruction.tsx` | 02 · Desserte et façades (CO 1 à CO 5). |
 | `ErpIsolement.tsx` | 03 · Isolement par rapport aux tiers (CO 6 à CO 10). |
