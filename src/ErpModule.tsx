@@ -7,8 +7,9 @@ import { ErpCouverture, ROOF_ARTICLES } from "./ErpCouverture";
 import { ErpFacade, FACADE_ARTICLES } from "./ErpFacade";
 import { ErpDistribution, DISTRIB_ARTICLES } from "./ErpDistribution";
 import { ErpReport, EMPTY_PROJECT, partProgress, type ErpProject } from "./ErpReport";
+import { downloadErpExport } from "./ErpErrorBoundary";
 import type { ReportItem } from "./coQuestions";
-import { clearErpStorage, exportErpStorage, importErpStorage, usePersistentState, useSaveState } from "./persist";
+import { clearErpStorage, importErpStorage, readErpExport, usePersistentState, useSaveState } from "./persist";
 
 type ErpView = "classement" | "construction" | "isolement" | "structure" | "couverture" | "facade" | "distribution" | "rapport";
 type Article = { id: string; anchor: string; code: string; title: string };
@@ -22,12 +23,17 @@ const GROUPS: Array<{ view: Exclude<ErpView, "classement" | "rapport">; number: 
   { view: "distribution", number: "07", title: "Distribution intérieure", subtitle: "Articles CO 23 à CO 25", articles: DISTRIB_ARTICLES },
 ];
 
+const ALL_OPEN: Record<string, boolean> = Object.fromEntries(GROUPS.map((group) => [group.view, true]));
+const REPORT_NUMBER = String(GROUPS.length + 2).padStart(2, "0");
+/** Dernier article couvert par l’outil, lu dans le titre de la dernière partie. */
+const LAST_ARTICLE = GROUPS[GROUPS.length - 1].subtitle.split(" à ").pop() ?? "";
+
 /** Ordre des écrans, pour le bouton « Partie suivante ». */
 const ORDER: ErpView[] = ["classement", ...GROUPS.map((group) => group.view), "rapport"];
 const VIEW_TITLE: Record<ErpView, string> = {
   classement: "01 · Classement",
   ...Object.fromEntries(GROUPS.map((group) => [group.view, `${group.number} · ${group.title}`])) as Record<(typeof GROUPS)[number]["view"], string>,
-  rapport: "08 · Rapport",
+  rapport: `${REPORT_NUMBER} · Rapport`,
 };
 
 const slug = (text: string) =>
@@ -47,9 +53,9 @@ function Chevron({ open }: { open: boolean }) {
 }
 
 export function ErpModule() {
-  const [view, setView] = usePersistentState<ErpView>("menu.view", "classement");
-  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", { construction: true, isolement: true, structure: true, couverture: true, facade: true, distribution: true });
-  const saved = useSaveState();
+  const [view, setView] = usePersistentState<ErpView>("menu.view", "classement", (stored) => ORDER.includes(stored));
+  const [openGroups, setOpenGroups] = usePersistentState<Record<string, boolean>>("menu.open", ALL_OPEN);
+  const saveState = useSaveState();
   // Sur téléphone, les listes d’articles sont repliées au départ pour laisser la place au questionnaire.
   const [isMobile] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(max-width: 980px)").matches === true);
   const [mobileOpen, setMobileOpen] = useState<Record<string, boolean>>({});
@@ -60,7 +66,7 @@ export function ErpModule() {
       : setOpenGroups((current) => ({ ...current, [group]: !current[group] }));
 
   const resetAnalysis = () => {
-    if (!window.confirm("Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à CO 25, identification du projet) ? Pensez à l’exporter avant si vous voulez la garder.")) return;
+    if (!window.confirm(`Effacer toute l’analyse ERP enregistrée dans ce navigateur (classement, CO 1 à ${LAST_ARTICLE}, identification du projet) ? Pensez à l’exporter avant si vous voulez la garder.`)) return;
     clearErpStorage();
     window.location.reload();
   };
@@ -72,6 +78,7 @@ export function ErpModule() {
   const [distribution, setDistribution] = useState<string | undefined>();
   const [occupation, setOccupation] = useState<"whole" | "part" | undefined>();
   const [stability, setStability] = useState<number | undefined>();
+  const [topHeight, setTopHeight] = useState<number | undefined>();
   const [issues, setIssues] = useState<Record<string, number>>({});
   const [reports, setReports] = useState<Record<string, ReportItem[]>>({});
   const [project, setProject] = usePersistentState<ErpProject>("project", EMPTY_PROJECT);
@@ -82,31 +89,20 @@ export function ErpModule() {
     [],
   );
 
-  const exportAnalysis = () => {
-    // On laisse finir l’enregistrement en cours avant de lire le navigateur.
-    window.setTimeout(() => {
-      const content = JSON.stringify(exportErpStorage(), null, 2);
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([content], { type: "application/json" }));
-      const date = new Date().toISOString().slice(0, 10);
-      link.download = `analyse-erp-${slug(project.name) || "sans-nom"}-${date}.json`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    }, saved ? 0 : 600);
-  };
+  const exportAnalysis = () =>
+    downloadErpExport(`analyse-erp-${slug(project.name) || "sans-nom"}-${new Date().toISOString().slice(0, 10)}.json`);
   const importAnalysis = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     try {
-      const parsed: unknown = JSON.parse(await file.text());
+      // Le fichier est contrôlé en entier avant de toucher à l’analyse en cours.
+      const entries = readErpExport(await file.text());
       if (!window.confirm("Remplacer l’analyse ERP actuelle par celle du fichier ?")) return;
-      importErpStorage(parsed);
+      importErpStorage(entries);
       window.location.reload();
     } catch (error) {
-      window.alert(error instanceof Error && error.message ? error.message : "Fichier illisible : choisissez un fichier exporté depuis cet outil.");
+      window.alert(error instanceof Error ? error.message : "Fichier illisible.");
     }
   };
 
@@ -117,12 +113,16 @@ export function ErpModule() {
   const handleDistribution = useCallback((next: string | undefined) => setDistribution(next), []);
   const handleOccupation = useCallback((next: "whole" | "part" | undefined) => setOccupation(next), []);
   const handleStability = useCallback((next: number | undefined) => setStability(next), []);
+  const handleTopHeight = useCallback((next: number | undefined) => setTopHeight(next), []);
   const handleIssues = useCallback((next: Record<string, number>) => setIssues((current) => ({ ...current, ...next })), []);
 
   const go = (next: ErpView, anchor?: string) => {
     setView(next);
     setActiveAnchor(anchor ?? null);
     window.setTimeout(() => {
+      // Le clavier et les lecteurs d’écran repartent du titre de la partie ouverte.
+      const title = document.querySelector<HTMLElement>(".erp-shell-content > div:not([hidden]) h1");
+      if (title && !anchor) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
       if (anchor) document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
       // Sur téléphone, le menu est au-dessus du questionnaire : on descend jusqu’à la partie ouverte.
       else if (isMobile) document.querySelector(".erp-shell-content")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -138,11 +138,14 @@ export function ErpModule() {
         <nav aria-label="Étapes de l’analyse ERP">
           <div className="erp-nav-head">
             <p className="nav-label">Analyse ERP{project.name ? ` · ${project.name}` : ""}</p>
-            <span className={`save-state ${saved ? "saved" : ""}`} role="status">
+            <span className={`save-state ${saveState}`} role="status">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
-              {saved ? "Enregistré" : "Enregistrement…"}
+              {{ saved: "Enregistré", saving: "Enregistrement…", error: "Non enregistré", conflict: "Autre onglet ouvert" }[saveState]}
             </span>
           </div>
+
+          {saveState === "error" && <p className="erp-save-warning" role="alert">Le navigateur refuse d’enregistrer. Exportez l’analyse pour ne rien perdre.</p>}
+          {saveState === "conflict" && <p className="erp-save-warning" role="alert">Cette analyse a été modifiée dans un autre onglet. Gardez un seul onglet ouvert et rechargez-le.</p>}
 
           <button type="button" className={`nav-item ${view === "classement" ? "active" : ""}`} onClick={() => go("classement")}>
             <span className="nav-number">01</span>
@@ -162,7 +165,7 @@ export function ErpModule() {
                 <div className="erp-nav-group-row">
                   <button
                     type="button"
-                    className={`nav-item ${view === group.view ? "active" : ""} ${total ? "has-danger" : ""}`}
+                    className={`nav-item ${view === group.view ? "active" : ""} ${total || progress.alerts ? "has-danger" : ""}`}
                     onClick={() => { if (!isMobile) setOpenGroups((current) => ({ ...current, [group.view]: true })); go(group.view); }}
                   >
                     <span className="nav-number">{group.number}</span>
@@ -176,6 +179,7 @@ export function ErpModule() {
                         </span>
                       )}
                     </span>
+                    {progress.alerts > 0 && !total && <span className="nav-danger alert" aria-label={`${progress.alerts} point(s) à lever`}>!</span>}
                     {!!total && <span className="nav-danger" aria-label={`${total} non-conformité(s)`}>{total}</span>}
                   </button>
                   <button
@@ -209,7 +213,7 @@ export function ErpModule() {
           })}
 
           <button type="button" className={`nav-item ${view === "rapport" ? "active" : ""}`} onClick={() => go("rapport")}>
-            <span className="nav-number">08</span>
+            <span className="nav-number">{REPORT_NUMBER}</span>
             <span>
               <strong>Rapport</strong>
               <small>Synthèse · impression PDF</small>
@@ -235,10 +239,10 @@ export function ErpModule() {
           <ErpConstruction classification={classification} onReport={reportHandlers.construction} onIssuesChange={handleIssues} onHeightChange={handleHeight} onCategoryChange={handleCategory} onDistributionChange={handleDistribution} />
         </div>
         <div hidden={view !== "isolement"}>
-          <ErpIsolement sharedHeight={height} sharedCategory={category !== undefined && category <= 4 ? category : undefined} onReport={reportHandlers.isolement} onIssuesChange={handleIssues} onStackedChange={handleStacked} />
+          <ErpIsolement sharedHeight={height} sharedCategory={category} onReport={reportHandlers.isolement} onIssuesChange={handleIssues} onStackedChange={handleStacked} />
         </div>
         <div hidden={view !== "structure"}>
-          <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onReport={reportHandlers.structure} onIssuesChange={handleIssues} onOccupationChange={handleOccupation} onStabilityChange={handleStability} />
+          <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onReport={reportHandlers.structure} onIssuesChange={handleIssues} onOccupationChange={handleOccupation} onStabilityChange={handleStability} onTopHeightChange={handleTopHeight} />
         </div>
         <div hidden={view !== "couverture"}>
           <ErpCouverture sharedCategory={category} sharedLateral={stackedInfo.lateral} onReport={reportHandlers.couverture} onIssuesChange={handleIssues} />
@@ -246,7 +250,8 @@ export function ErpModule() {
         <div hidden={view !== "facade"}>
           <ErpFacade
             sharedCategory={category}
-            sharedHeight={height}
+            sharedPublicHeight={height}
+            sharedTopHeight={topHeight}
             sharedDistribution={distribution}
             sharedSleeping={stackedInfo.sleeping}
             sharedStacked={stackedInfo.stacked}
@@ -272,6 +277,7 @@ export function ErpModule() {
             category={category}
             parts={GROUPS}
             reports={reports}
+            lastArticle={LAST_ARTICLE}
             onGo={(next) => go(next as ErpView)}
           />
         </div>

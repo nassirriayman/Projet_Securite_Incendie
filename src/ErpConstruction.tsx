@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import type { ErpClassification } from "./ErpWorkspace";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, fmt, useAnswers,
-  type Option, type Question, type ReportItem,
+  Card, QuestionList, SummaryAside, countIssues, AlertNotes, createBuilder, useReport, fmt, useAnswers,
+  type Option, type Question, type ReportItem, type ReportNote,
 } from "./coQuestions";
 
 type Category = 1 | 2 | 3 | 4 | 5;
@@ -89,12 +89,14 @@ export function ErpConstruction({
     });
   }
   const high = height !== undefined && height > 8;
-  const sectorsHigh = distribution === "sectors" && high;
+  // Si le type n’autorise pas secteurs ou compartiments, tout le site raisonne en cloisonnement traditionnel.
+  const effectiveDistribution = distAllowed === "no" ? "traditional" : distribution;
+  const sectorsHigh = effectiveDistribution === "sectors" && high;
   const co1Requirement =
     height === undefined || !distribution
       ? undefined
       : high
-        ? distribution === "sectors"
+        ? effectiveDistribution === "sectors"
           ? "voies échelles, remplaçables nombre pour nombre par des espaces libres (CO 5)."
           : "voies échelles (CO 2 § 2)."
         : "voies engins (CO 2 § 1) ou espaces libres (CO 2 § 3).";
@@ -183,7 +185,7 @@ export function ErpConstruction({
         options.push({ value: "engins", label: "Voie engins" }, { value: "espaceLibre", label: "Espace libre" });
       } else {
         options.push({ value: "echelle", label: "Voie échelle" });
-        if (distribution === "sectors") options.push({ value: "espaceLibre", label: "Espace libre (CO 5)" });
+        if (effectiveDistribution === "sectors") options.push({ value: "espaceLibre", label: "Espace libre (CO 5)" });
       }
       if (category === 4) {
         options.push({ value: "voie6", label: "Voie de 6 m" }, { value: "impasse8", label: "Impasse de 8 m" });
@@ -307,7 +309,7 @@ export function ErpConstruction({
 
     /* Passage de la 4ᵉ catégorie en rez-de-chaussée */
     if (mode === "passage") {
-      f.number(`${p}width`, "CO 4 e", "Largeur du passage", "m", { test: (v) => v >= 1.8, expected: "1,80 m minimum" });
+      f.number(`${p}passageWidth`, "CO 4 e", "Largeur du passage", "m", { test: (v) => v >= 1.8, expected: "1,80 m minimum" });
       f.yesno(`${p}ends`, "CO 4 e", "Le passage aboutit-il à ses deux extrémités sur des voies engins ?", { expect: "yes", nc: "Les deux extrémités doivent donner sur des voies utilisables par les engins." });
       const covered = f.yesno(`${p}covered`, "CO 4 e", "Le passage est-il couvert et non désenfumé ?");
       if (covered) {
@@ -348,7 +350,23 @@ export function ErpConstruction({
     ...(applicable ? [...co1.questions, ...co4.questions, ...facades.flatMap((facade) => facade.questions), ...co3.questions] : []),
   ];
   const issuesKey = JSON.stringify(countIssues(CO_SECTIONS, all));
-  useReport(all, answers, onReport);
+  const facadeOf = (id: string) => {
+    const match = /^f(\d+)\./.exec(id);
+    return match ? `Façade ${match[1]}` : "";
+  };
+  const notes: ReportNote[] = [];
+  if (catAnswer !== "auto" && autoCategory !== null && category !== autoCategory) {
+    notes.push({ article: "Classement", status: "alert", text: `Catégorie choisie à la main (${catLabel(category as Category)}) différente de celle calculée en partie 01 (${catLabel(autoCategory)}).` });
+  }
+  if (applicable && height !== undefined && height > 28) {
+    notes.push({ article: "CO 1", status: "alert", text: `Dernier niveau du public à ${fmt(height)} m, donc à plus de 28 m : le bâtiment relève des immeubles de grande hauteur (IGH), hors du champ de cet outil.` });
+  }
+  if (applicable && category === 1 && effectif !== undefined && effectif <= 1500) {
+    notes.push({ article: "CO 4", status: "alert", text: `Effectif de ${fmt(effectif)} personnes, trop faible pour une 1ʳᵉ catégorie (plus de 1 500 personnes) : vérifiez la catégorie ou l’effectif.` });
+  }
+  if (applicable && co1Requirement) notes.push({ article: "CO 1 § 3", status: "info", text: `Desserte exigée : ${co1Requirement}` });
+  if (applicable && co4Requirement && facadeWidths.length > 0) notes.push({ article: "CO 4", status: "info", text: `Exigence : ${co4Requirement}` });
+  useReport(all, answers, onReport, { notes, ownerOf: facadeOf });
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
@@ -358,16 +376,10 @@ export function ErpConstruction({
   useEffect(() => {
     onCategoryChange?.(category ?? undefined);
   }, [category, onCategoryChange]);
-  // Si le type n’autorise pas secteurs ou compartiments, les autres parties raisonnent en cloisonnement traditionnel.
-  const effectiveDistribution = distAllowed === "no" ? "traditional" : distribution;
   useEffect(() => {
     onDistributionChange?.(effectiveDistribution);
   }, [effectiveDistribution, onDistributionChange]);
 
-  const facadeOf = (id: string) => {
-    const match = /^f(\d+)\./.exec(id);
-    return match ? `Façade ${match[1]}` : "";
-  };
   const co5Questions = facades.flatMap((facade) => facade.questions.filter((q) => q.section === "co5"));
 
   /* ------------------------------------------------------------------ */
@@ -388,6 +400,7 @@ export function ErpConstruction({
             <QuestionList questions={base.questions} answers={answers} onAnswer={onAnswer} />
             {effectifAuto !== undefined && <p className="co-line">Effectif repris du classement : <b>{fmt(effectifAuto)} personnes</b></p>}
             {category === null && <p className="co-line warning">Le classement n’est pas encore complet dans la partie 01 (effectif à renseigner ou valeur à corriger). Complétez-le, ou choisissez la catégorie ici.</p>}
+            <AlertNotes notes={notes} />
             {category === 5 && <p className="co-line">5ᵉ catégorie : les articles CO ne s’appliquent pas. L’établissement relève des articles PE (petits établissements).</p>}
           </Card>
 

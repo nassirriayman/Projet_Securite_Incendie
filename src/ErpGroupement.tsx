@@ -107,7 +107,9 @@ function Field({ label, value, onChange, hint }: { label: string; value: number;
 
 /** Renvoie les cartes du formulaire et le panneau de résultat du groupement. */
 export function useGroupement(active: boolean, onClassification?: (classification: ErpClassification) => void): { form: ReactNode; aside: ReactNode } {
-  const [rows, setRows] = usePersistentState<GroupRow[]>("groupement.rows", [newRow(1, "M"), newRow(2, "N")]);
+  const [rows, setRows] = usePersistentState<GroupRow[]>("groupement.rows", [newRow(1, "M"), newRow(2, "N")], (stored) =>
+    stored.every((row) => !!row && TYPE_OPTIONS.some((option) => option.code === row.type) && typeof row.variant === "string"
+      && [row.id, row.publicCount, row.basement, row.floors, row.staff, row.residents].every((item) => typeof item === "number" && Number.isFinite(item))));
   const [isolated, setIsolated] = usePersistentState<"yes" | "no" | "">("groupement.isolated", "");
 
   const update = (id: number, changes: Partial<GroupRow>) =>
@@ -172,7 +174,14 @@ export function useGroupement(active: boolean, onClassification?: (classificatio
     return parts.join(" ");
   })();
 
-  const classificationKey = JSON.stringify({ type: typesLabel, category: groupCategory, total: publicTotal + staffTotal });
+  const classificationKey = JSON.stringify({ type: typesLabel, category: groupCategory, total: publicTotal + staffTotal,
+    alerts: [
+      isolated === "yes" && "Exploitations isolées entre elles : le GN 2 ne s’applique pas, chacune doit être classée et analysée séparément.",
+      anyInvalid && "Pour une exploitation du groupement, l’effectif en sous-sol et en étages dépasse son effectif total.",
+      ...rows.map((row) => row.type === "R" && (row.variant === "early" || row.variant === "earlyUpper") && row.basement > 0
+        && `${row.basement} personnes en sous-sol : les écoles maternelles, crèches, haltes-garderies et jardins d’enfants y sont interdits (PE 2 § 2).`),
+    ].filter(Boolean),
+  });
   useEffect(() => {
     if (!active) return;
     const value = JSON.parse(classificationKey) as ErpClassification;

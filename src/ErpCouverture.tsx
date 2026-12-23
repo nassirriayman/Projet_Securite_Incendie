@@ -156,7 +156,12 @@ export function ErpCouverture({
   /* ---------- Synthèse ---------- */
   const all: Question<RoofSectionId>[] = [...co16.questions, ...co17.questions, ...co18.questions];
   const issuesKey = JSON.stringify(countIssues(ROOF_SECTIONS, all));
-  useReport(all, answers, onReport);
+  useReport(all, answers, onReport, {
+    notes: [
+      !notApplicable && sharedLateral === "yes" && { article: "CO 16 § 2", status: "info", text: "Tiers accolé : la couverture doit aussi respecter le CO 7 §§ 2 et 3 (voir partie 03)." },
+      !notApplicable && distance !== undefined && distance > 12 && { article: "CO 17 § 1", status: "info", text: `Voisin à ${fmt(distance)} m, donc à plus de 12 m : aucune exigence pour la toiture face à un feu extérieur.` },
+    ],
+  });
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
@@ -175,6 +180,7 @@ export function ErpCouverture({
             {sharedCategory !== undefined && (
               <p className="co-line">Catégorie reprise de la partie 02 : <b>{sharedCategory === 1 ? "1ʳᵉ" : `${sharedCategory}ᵉ`} catégorie</b></p>
             )}
+            {notApplicable && co16.questions.length > 0 && <QuestionList questions={co16.questions} answers={answers} onAnswer={onAnswer} />}
             {notApplicable ? (
               <p className="co-line">5ᵉ catégorie : les articles CO ne s’appliquent pas. L’établissement relève des articles PE (petits établissements).</p>
             ) : (

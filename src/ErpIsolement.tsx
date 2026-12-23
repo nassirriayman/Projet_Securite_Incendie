@@ -25,7 +25,7 @@ export function ErpIsolement({
 }: {
   /** Hauteur saisie dans la partie 02 (CO 1) : reprise automatiquement. */
   sharedHeight?: number;
-  /** Catégorie (1 à 4) retenue dans la partie 02 : reprise automatiquement. */
+  /** Catégorie (1 à 5) retenue dans la partie 02 : reprise automatiquement. */
   sharedCategory?: number;
   onIssuesChange?: (issues: Record<IsoSectionId, number>) => void;
   /** Bilan de la partie pour le rapport ERP. */
@@ -34,6 +34,7 @@ export function ErpIsolement({
   onStackedChange?: (info: { stacked?: YesNo; floorHours?: number; lateral?: YesNo; facing?: YesNo; sleeping?: YesNo }) => void;
 }) {
   const [answers, onAnswer] = useAnswers("isolement.answers");
+  const notApplicable = sharedCategory === 5;
   const builder = (section: IsoSectionId) => createBuilder<IsoSectionId>(section, answers);
 
   /* ---------- CO 6 : situation de l’établissement ---------- */
@@ -303,9 +304,11 @@ export function ErpIsolement({
   }
 
   /* ---------- Synthèse ---------- */
-  const all: Question<IsoSectionId>[] = [...co6.questions, ...co7.questions, ...co8.questions, ...co9.questions, ...co10.questions];
+  const all: Question<IsoSectionId>[] = notApplicable ? [] : [...co6.questions, ...co7.questions, ...co8.questions, ...co9.questions, ...co10.questions];
   const issuesKey = JSON.stringify(countIssues(ISO_SECTIONS, all));
-  useReport(all, answers, onReport);
+  useReport(all, answers, onReport, {
+    notes: [!notApplicable && co8Note?.tone === "strong" && { article: "CO 8", status: "info", text: co8Note.text }],
+  });
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
@@ -331,6 +334,11 @@ export function ErpIsolement({
 
       <div className="erp-builder-layout">
         <div className="erp-builder-form">
+          {notApplicable ? (
+            <Card id="co-6" step="CO 6" kicker="Objet" title="Situation vis-à-vis des tiers">
+              <p className="co-line">5ᵉ catégorie : les articles CO ne s’appliquent pas. L’établissement relève des articles PE (petits établissements).</p>
+            </Card>
+          ) : <>
           <Card id="co-6" step="CO 6" kicker="Objet" title="Situation vis-à-vis des tiers">
             {sharedHeight !== undefined && (
               <p className="co-line">Hauteur du plancher bas reprise de la partie 02 : <b>{fmt(sharedHeight)} m</b></p>
@@ -372,11 +380,12 @@ export function ErpIsolement({
               <QuestionList questions={co10.questions} answers={answers} onAnswer={onAnswer} />
             ) : notConcerned(lateral === "no" && facing === "no" ? "Sans objet : ni paroi verticale ni aire libre d’isolement à franchir." : "Répondez d’abord aux questions du CO 6.")}
           </Card>
+          </>}
         </div>
 
         <SummaryAside
           kicker="CO 6 à CO 10 · Synthèse"
-          active
+          active={!notApplicable}
           questions={all}
           answers={answers}
           anchorOf={(section) => ISO_ARTICLES.find((article) => article.id === section)?.anchor ?? "co-6"}

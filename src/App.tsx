@@ -9,6 +9,7 @@ import {
   type QuestionDef,
 } from "./regulations";
 import { ErpModule } from "./ErpModule";
+import { ErpErrorBoundary } from "./ErpErrorBoundary";
 
 function Image({ src, alt, priority: _priority, ...props }: {
   src: string;
@@ -322,7 +323,7 @@ export default function Home() {
           <Image className="sector-logo" src="/qualiconsult-logo.png" alt="Groupe Qualiconsult" width={456} height={256} priority />
           <button className="sector-home" type="button" onClick={() => setCurrentView("welcome")} aria-label="Revenir à la page de garde" title="Revenir à la page de garde"><Icon name="home" /></button>
         </header>
-        <ErpModule />
+        <ErpErrorBoundary><ErpModule /></ErpErrorBoundary>
       </main>
     );
   }

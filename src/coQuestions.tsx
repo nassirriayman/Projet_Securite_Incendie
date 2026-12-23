@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, type ReactNode } from "react";
 import { usePersistentState } from "./persist";
 
 /* ------------------------------------------------------------------ */
@@ -38,7 +38,8 @@ export const fmt = (value: number) => value.toLocaleString("fr-FR", { maximumFra
 
 /** Réponses du questionnaire, enregistrées automatiquement. Un clic sur la réponse déjà choisie l’efface. */
 export function useAnswers(storageKey: string, initial: Record<string, Answer> = {}) {
-  const [answers, setAnswers] = usePersistentState<Record<string, Answer>>(storageKey, initial);
+  const [answers, setAnswers] = usePersistentState<Record<string, Answer>>(storageKey, initial, (stored) =>
+    Object.values(stored).every((value) => typeof value === "string" || (typeof value === "number" && Number.isFinite(value))));
   const onAnswer = (id: string, value: Answer) =>
     setAnswers((current) => {
       const next = { ...current };
@@ -127,16 +128,18 @@ export function QuestionList({
   onAnswer: (id: string, value: Answer) => void;
 }) {
   let index = 0;
+  const listId = useId();
   return (
     <div className="co-questions">
       {questions.map((question) => {
         if (!question.nested) index += 1;
         const value = answers[question.id];
+        const titleId = `${listId}-${question.id}`;
         return (
           <div className={`co-q ${question.nested ? "nested" : ""}`} key={question.id}>
             <span className="co-q-index">{question.nested ? "↳" : String(index).padStart(2, "0")}</span>
             <div className="co-q-copy">
-              <h3>{question.label}</h3>
+              <h3 id={titleId}>{question.label}</h3>
               {question.hint && <p>{question.hint}</p>}
             </div>
             <div className="co-q-input">
@@ -157,7 +160,7 @@ export function QuestionList({
                 </label>
               )}
               {question.kind === "yesno" && (
-                <div className="choices">
+                <div className="choices" role="group" aria-labelledby={titleId}>
                   {(["yes", "no"] as const).map((option) => (
                     <button
                       key={option}
@@ -173,7 +176,7 @@ export function QuestionList({
                 </div>
               )}
               {question.kind === "choice" && (
-                <div className="choices co-choices">
+                <div className="choices co-choices" role="group" aria-labelledby={titleId}>
                   {question.options?.map((option) => (
                     <button
                       key={option.value}
@@ -288,13 +291,19 @@ export function countIssues<S extends string>(sections: readonly S[], questions:
 /*  Bilan transmis au rapport ERP                                      */
 /* ------------------------------------------------------------------ */
 
-/** Une ligne du rapport : la question posée, la réponse donnée et le résultat. */
+/**
+ * Conclusion à faire figurer au rapport sans qu’elle soit une question.
+ * alert : point bloquant ou incohérence à lever ; info : exigence calculée ou dispense.
+ */
+export type ReportNote = { article: string; status: "alert" | "info"; text: string };
+
+/** Une ligne du rapport : une question (avec sa réponse et son résultat) ou une conclusion (note). */
 export type ReportItem = {
-  section: string;
+  kind: "question" | "note";
   article: string;
   label: string;
   answer: string | null;
-  status: Status | null;
+  status: Status | "alert" | null;
   text: string | null;
 };
 
@@ -306,23 +315,44 @@ function answerText(question: Question, value: Answer): string | null {
 }
 
 /**
- * Envoie au rapport les questions affichées, avec leur réponse et leur résultat.
+ * Envoie au rapport les questions affichées et les conclusions de la partie.
  * Les listes déroulantes (réglages) ne comptent pas dans l’avancement.
  */
-export function useReport(questions: Question[], answers: Record<string, Answer>, onReport?: (items: ReportItem[]) => void) {
-  const key = JSON.stringify(
-    questions
-      .filter((question) => question.kind !== "select")
-      .map((question): ReportItem => ({
-        section: question.section,
-        article: question.article,
+export function useReport(
+  questions: Question[],
+  answers: Record<string, Answer>,
+  onReport: ((items: ReportItem[]) => void) | undefined,
+  { notes = [], ownerOf }: { notes?: Array<ReportNote | false | undefined>; ownerOf?: (id: string) => string } = {},
+) {
+  const items = questions
+    .filter((question) => question.kind !== "select")
+    .map((question): ReportItem => {
+      const owner = ownerOf?.(question.id);
+      return {
+        kind: "question",
+        article: owner ? `${question.article} · ${owner}` : question.article,
         label: question.label,
         answer: answerText(question, answers[question.id]),
         status: question.result?.status ?? null,
         text: question.result?.text ?? null,
-      })),
-  );
+      };
+    });
+  notes.forEach((note) => {
+    if (note) items.push({ kind: "note", article: note.article, label: "", answer: null, status: note.status, text: note.text });
+  });
+  const key = JSON.stringify(items);
   useEffect(() => {
     onReport?.(JSON.parse(key) as ReportItem[]);
   }, [key, onReport]);
+}
+
+/** Affiche dans la partie les points à lever qui figurent aussi au rapport. */
+export function AlertNotes({ notes }: { notes: Array<ReportNote | false | undefined> }) {
+  return (
+    <>
+      {notes.map((note) => note && note.status === "alert" && (
+        <p className="co-line alert" role="alert" key={note.text}><b>À lever :</b> {note.text}</p>
+      ))}
+    </>
+  );
 }

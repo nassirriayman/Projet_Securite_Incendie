@@ -810,3 +810,38 @@ button { color: inherit; }
   .erp-report-doc { margin: 0; padding: 0; border: 0; border-radius: 0; }
   .erp-report-link { font-weight: 600; }
 }
+
+/* ---------- ERP : points à lever, provisoire, sauvegarde, écran de secours ---------- */
+.co-line.alert { border-left: 4px solid var(--red); background: var(--red-soft); color: #7f1414; }
+.nav-danger.alert { background: #b45309; box-shadow: 0 0 0 3px #fef3e2; }
+.erp-report-draft { margin: 16px 0 0; padding: 12px 14px; border: 2px solid #b45309; border-radius: 8px; background: #fff8eb; color: #7a3a05; font-size: 13px; line-height: 1.5; }
+.erp-report-open { margin: 0; padding-left: 18px; color: #43464b; font-size: 12px; line-height: 1.55; }
+.erp-report-open li { margin-bottom: 3px; break-inside: avoid; }
+.erp-save-warning { margin: 6px 4px; padding: 10px 12px; border-radius: 8px; background: #fff8eb; color: #7a3a05; font-size: 12px; line-height: 1.45; }
+.save-state.error { color: var(--red); font-weight: 700; }
+.erp-crash { max-width: 640px; margin: 60px auto; padding: 0 20px; }
+.erp-crash h1 { font-size: 24px; }
+.erp-crash p { color: #43464b; line-height: 1.6; }
+.erp-crash div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+
+/* ---------- ERP : lisibilité (taille et contraste) ---------- */
+.co-q .choice { padding: 10px 13px; color: #45484d; font-size: 13px; }
+.co-q .choice.selected { color: #9d0010; }
+.co-q-copy p { color: #62656b; font-size: .8rem; }
+.co-q-index { color: #6d7075; }
+.co-q-result { font-size: .82rem; }
+.co-q-result small { font-size: .72rem; }
+.erp-nav .nav-item strong { font-size: 13px; }
+.erp-nav .nav-item small, .erp-nav .nav-number { color: #62656b; font-size: 11px; }
+.erp-nav .nav-progress b { color: #62656b; font-size: 11px; }
+.erp-nav .nav-progress.complete b { color: #17703d; }
+.erp-nav .nav-danger, .erp-nav-sub em { font-size: 11px; }
+.erp-nav-sub b, .erp-nav-head .save-state { font-size: 11px; }
+.erp-nav-sub b { color: #b8360f; }
+.erp-nav-sub span { font-size: 12px; }
+.erp-nav-footer p { color: #62656b; font-size: 11px; }
+.erp-nav-footer button { font-size: 12px; }
+.erp-shell-content h1:focus { outline: none; }
+.erp-report-project small, .erp-report-class small, .erp-report-table th, .erp-report-list small, .erp-report-foot, .erp-report-group h4 small { color: #62656b; font-size: 10.5px; }
+.erp-report-kpis span { font-size: 10.5px; }
+@media (max-width: 760px) { .co-q .choice { min-height: 44px; font-size: 14px; } .co-num input { min-height: 44px; font-size: 16px; } }

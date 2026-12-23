@@ -121,7 +121,7 @@ export function ErpDistribution({
     });
     if (co24.yesno("longCorridor", "CO 24 § 1 c", "Y a-t-il de longues circulations horizontales encloisonnées (couloirs fermés) ?") === "yes") {
       co24.number("corridorStep", "CO 24 § 1 c", "Plus grande distance entre deux recoupements du couloir", "m", {
-        test: (v) => v <= 30, expected: "recoupement tous les 25 à 30 m",
+        test: (v) => v > 0 && v <= 30, expected: "recoupement tous les 25 à 30 m",
       }, { nested: true });
       co24.yesno("corridorDoors", "CO 24 § 1 c", "Les recoupements sont-ils faits par des parois et blocs-portes PF ½ h munis d’un ferme-porte ?", {
         nested: true, expect: "yes", nc: "Recoupements : parois et blocs-portes PF ½ h avec ferme-porte.",
@@ -134,8 +134,8 @@ export function ErpDistribution({
   if (sectors) {
     const stairs = co24s.number("stairs", "CO 24 § 2", "Nombre d’escaliers normaux par niveau (CO 34)", "");
     co24s.number("sectorCount", "CO 24 § 2", "Nombre de secteurs par niveau", "", {
-      test: (v) => stairs !== undefined && v === stairs,
-      expected: stairs === undefined ? "autant de secteurs que d’escaliers normaux" : `${stairs} secteur(s), un par escalier normal`,
+      test: (v) => stairs !== undefined && v >= 1 && v === stairs,
+      expected: stairs === undefined || stairs < 1 ? "autant de secteurs que d’escaliers normaux" : `${stairs} secteur(s), un par escalier normal`,
       pending: stairs === undefined,
     });
     co24s.yesno("sameCapacity", "CO 24 § 2", "Les secteurs ont-ils une capacité d’accueil du même ordre ?", {
@@ -145,13 +145,13 @@ export function ErpDistribution({
       expect: "yes", nc: "Séparation des secteurs : paroi CF 1 h, un seul bloc-porte va-et-vient PF ½ h.",
     });
     co24s.number("sectorArea", "CO 24 § 2", "Surface du plus grand secteur", "m²", {
-      test: (v) => v <= 800, expected: "800 m² maximum",
+      test: (v) => v > 0 && v <= 800, expected: "800 m² maximum",
     });
     co24s.number("sectorFront", "CO 24 § 2", "Longueur du secteur en façade accessible", "m", {
-      test: (v) => v <= 20, expected: "20 m maximum (mesure prise en œuvre)",
+      test: (v) => v > 0 && v <= 20, expected: "20 m maximum (mesure prise en œuvre)",
     });
     co24s.number("sectorDepth", "CO 24 § 2", "Autre dimension du secteur (profondeur)", "m", {
-      test: (v) => v <= 40, expected: "40 m maximum",
+      test: (v) => v > 0 && v <= 40, expected: "40 m maximum",
     });
     if (co24s.yesno("rp", "CO 24 § 2 · CO 6 § 2", "L’établissement est-il à risques particuliers (CO 6 § 2) ?") === "yes") {
       co24s.yesno("sprinkler", "CO 24 § 2", "Est-il entièrement équipé d’une extinction automatique à eau (sprinkleur) ?", {

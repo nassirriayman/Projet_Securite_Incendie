@@ -34,6 +34,7 @@ Site en ligne : <https://nassirriayman.github.io/Projet_Securite_Incendie/>
 | `ErpDistribution.tsx` | 07 · Distribution intérieure (CO 23 à CO 25). |
 | `ErpReport.tsx` | 08 · Rapport imprimable. |
 | `coQuestions.tsx` | **Moteur commun** des questionnaires : types de questions (oui/non, nombre, choix), résultats, synthèse, bilan pour le rapport. |
+| `ErpErrorBoundary.tsx` | Écran de secours si une analyse enregistrée est abîmée. |
 | `persist.ts` | Enregistrement automatique dans le navigateur, export et import des analyses. |
 | `style.css` | Apparence (ordinateur, tablette, téléphone, impression). |
 
@@ -43,9 +44,10 @@ Chaque partie suit le même modèle :
 
 1. créer un fichier `ErpXxx.tsx` ;
 2. pour chaque article, écrire ses questions avec le moteur `createBuilder` (`yesno`, `number`, `choice`), en donnant à chaque question l’article et la règle à vérifier ;
-3. ajouter la partie dans la liste `GROUPS` de `ErpModule.tsx`.
+3. pour une conclusion affichée en texte (dispense, incohérence…), l’ajouter aux `notes` de `useReport` : sinon elle n’apparaît pas au rapport ;
+4. dans `ErpModule.tsx`, ajouter le nom de la partie au type `ErpView`, une ligne dans la liste `GROUPS` et le bloc qui l’affiche.
 
-L’affichage, le comptage des non-conformités, l’avancement, l’enregistrement et le rapport fonctionnent alors tout seuls.
+Les numéros, l’affichage, le comptage des non-conformités, l’avancement, l’enregistrement et le rapport fonctionnent alors tout seuls.
 
 ## Mise en ligne
 

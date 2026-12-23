@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, fmt, useAnswers,
-  type Question, type ReportItem,
+  Card, QuestionList, SummaryAside, countIssues, AlertNotes, createBuilder, useReport, fmt, useAnswers,
+  type Question, type ReportItem, type ReportNote,
 } from "./coQuestions";
 
 export type StructSectionId = "co11" | "co12" | "co13" | "co14";
@@ -35,6 +35,7 @@ export function ErpStructure({
   onReport,
   onOccupationChange,
   onStabilityChange,
+  onTopHeightChange,
 }: {
   /** Catégorie retenue dans la partie 02 (1 à 5). */
   sharedCategory?: number;
@@ -49,6 +50,8 @@ export function ErpStructure({
   onOccupationChange?: (occupation: "whole" | "part" | undefined) => void;
   /** Stabilité au feu exigée pour la structure, en heures (0 = aucune exigence), pour les CO 24 et CO 25. */
   onStabilityChange?: (hours: number | undefined) => void;
+  /** Plancher bas du dernier niveau du bâtiment, public ou non : c’est lui que visent les CO 21 et CO 22. */
+  onTopHeightChange?: (height: number | undefined) => void;
 }) {
   const [answers, onAnswer] = useAnswers("structure.answers");
   const builder = (section: StructSectionId) => createBuilder<StructSectionId>(section, answers);
@@ -115,8 +118,22 @@ export function ErpStructure({
     }
   }
 
+  /* Les hauteurs des parties 02 et 04 doivent se tenir : sinon aucune exigence n’est calculée. */
+  const heightConflict = (() => {
+    if (occupation !== "whole" || sharedPublicHeight === undefined) return undefined;
+    if (topHeight !== undefined && topHeight < sharedPublicHeight) {
+      return `Hauteurs incohérentes : le niveau le plus haut du bâtiment (${fmt(topHeight)} m) serait plus bas que le dernier niveau du public (${fmt(sharedPublicHeight)} m, partie 02). Corrigez l’une des deux valeurs.`;
+    }
+    // Un rez-de-chaussée peut être surélevé : on ne signale qu’à partir de la hauteur d’un étage.
+    if (hasFloors === "no" && sharedPublicHeight >= 2.5) {
+      return `Réponses incohérentes : bâtiment déclaré sans étage, mais dernier niveau du public à ${fmt(sharedPublicHeight)} m (partie 02). Corrigez l’une des deux réponses.`;
+    }
+    return undefined;
+  })();
+
   /* Ligne du tableau du CO 12 § 1 */
   const row: "rdc" | "low" | "high" | "igh" | undefined = (() => {
+    if (heightConflict) return undefined;
     if (occupation === "whole") {
       if (hasFloors === "no" && hasBasement === "no") return "rdc";
       if (hasFloors === "no" && hasBasement === "yes") return "low";
@@ -315,9 +332,8 @@ export function ErpStructure({
   }
 
   /* ---------- Synthèse ---------- */
-  const all: Question<StructSectionId>[] = [...co11.questions, ...co12.questions, ...co13.questions, ...co14.questions];
+  const all: Question<StructSectionId>[] = [...(notApplicable ? [] : co11.questions), ...co12.questions, ...co13.questions, ...co14.questions];
   const issuesKey = JSON.stringify(countIssues(STRUCT_SECTIONS, all));
-  useReport(all, answers, onReport);
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
@@ -337,6 +353,21 @@ export function ErpStructure({
     const pending = co14Eligible && co14Dispense === undefined;
     return `${base.charAt(0).toUpperCase()}${base.slice(1)}.${pending ? " Une dispense est peut-être possible (CO 14) : répondez aux questions plus bas." : ""}`;
   })();
+  const igh = !notApplicable && row === "igh";
+  const notes: ReportNote[] = [];
+  if (!notApplicable) {
+    if (heightConflict) notes.push({ article: "CO 12 § 1", status: "alert", text: heightConflict });
+    if (igh) notes.push({ article: "CO 12 § 1", status: "alert", text: `Niveau le plus haut à ${fmt(topHeight ?? 0)} m, donc à plus de 28 m : immeuble de grande hauteur (IGH), hors du champ de cet outil. La résistance au feu n’a pas été vérifiée.` });
+    else if (requirementText) notes.push({ article: "CO 12 § 1", status: "info", text: requirementText });
+    if (roofNote) notes.push({ article: "CO 13 § 3", status: "info", text: roofNote });
+  }
+  useReport(all, answers, onReport, { notes });
+  const sharedTop = heightConflict || occupation !== "whole" ? undefined
+    : hasFloors === "yes" ? topHeight
+      : hasFloors === "no" ? sharedPublicHeight ?? 0 : undefined;
+  useEffect(() => {
+    onTopHeightChange?.(sharedTop);
+  }, [sharedTop, onTopHeightChange]);
   const exactlyEight = occupation === "whole" && topHeight === 8;
 
   const statusLine = (dispense: boolean | undefined, article: string, eligible: boolean, notEligibleText: string) => {
@@ -357,19 +388,23 @@ export function ErpStructure({
       <div className="erp-builder-layout">
         <div className="erp-builder-form">
           <Card id="co-11" step="CO 11" kicker="Généralités" title="Définitions et niveaux">
-            <QuestionList questions={co11.questions} answers={answers} onAnswer={onAnswer} />
+            {notApplicable
+              ? <p className="co-line">Sans objet en 5ᵉ catégorie.</p>
+              : <QuestionList questions={co11.questions} answers={answers} onAnswer={onAnswer} />}
           </Card>
 
           <Card id="co-12" step="CO 12" kicker="Règles générales" title="Résistance au feu exigée">
             {sharedCategory !== undefined && (
               <p className="co-line">Catégorie reprise de la partie 02 : <b>{sharedCategory === 1 ? "1ʳᵉ" : `${sharedCategory}ᵉ`} catégorie</b></p>
             )}
+            <AlertNotes notes={notes} />
+            {notApplicable && co12.questions.length > 0 && <QuestionList questions={co12.questions} answers={answers} onAnswer={onAnswer} />}
             {notApplicable ? (
               <p className="co-line">5ᵉ catégorie : les articles CO ne s’appliquent pas. L’établissement relève des articles PE (petits établissements).</p>
             ) : (
               <>
                 <QuestionList questions={co12.questions} answers={answers} onAnswer={onAnswer} />
-                {requirementText && <p className="co-line strong">Exigence : <b>{requirementText}</b></p>}
+                {requirementText && !igh && <p className="co-line strong">Exigence : <b>{requirementText}</b></p>}
                 {exactlyEight && <p className="co-line">Plancher bas à 8 m pile : le site retient la ligne « moins de 8 m », car la ligne suivante ne commence qu’au-delà de 8 m (8 m &lt; plancher bas ≤ 28 m). À confirmer avec ton tuteur.</p>}
                 {stackedTiers?.stacked !== undefined && occupation === "part" && (
                   <p className="co-line">Tiers superposé repris de la partie 03 : <b>{stackedTiers.stacked === "yes" ? `oui${stackedTiers.floorHours ? `, plancher d’isolement CF ${stackedTiers.floorHours} h (CO 9)` : ""}` : "non"}</b></p>

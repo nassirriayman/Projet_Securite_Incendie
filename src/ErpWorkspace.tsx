@@ -6,6 +6,8 @@ export type ErpClassification = {
   type: string;
   category: 1 | 2 | 3 | 4 | 5 | null;
   total: number;
+  /** Points du classement à lever, repris au rapport. */
+  alerts?: string[];
 };
 
 const categoryFromTotal = (total: number): 1 | 2 | 3 | 4 =>
@@ -97,14 +99,16 @@ export function ErpWorkspace({
 }: {
   onClassification?: (classification: ErpClassification) => void;
 } = {}) {
-  const [type, setType] = usePersistentState<ErpType>("classement.type", "J");
-  const [values, setValues] = usePersistentState<Record<string, number>>("classement.values", {});
+  const [type, setType] = usePersistentState<ErpType>("classement.type", "J", (value) => ERP_TYPES.some((item) => item.code === value));
+  const [values, setValues] = usePersistentState<Record<string, number>>("classement.values", {}, (stored) =>
+    Object.values(stored).every((item) => typeof item === "number" && Number.isFinite(item)));
   const [jSubtype, setJSubtype] = usePersistentState<JSubtype>("classement.jSubtype", "elderly");
   const [lActivity, setLActivity] = usePersistentState<LActivity>("classement.lActivity", "a");
   const [lMode, setLMode] = usePersistentState<LMode>("classement.lMode", "audience");
   const [lBasement, setLBasement] = usePersistentState("classement.lBasement", 0);
   const [mMode, setMMode] = usePersistentState<MMode>("classement.mMode", "general");
-  const [mallShops, setMallShops] = usePersistentState<MallShop[]>("classement.mallShops", [{ id: 1, surface: 0, level: "lower" }]);
+  const [mallShops, setMallShops] = usePersistentState<MallShop[]>("classement.mallShops", [{ id: 1, surface: 0, level: "lower" }], (shops) =>
+    shops.every((shop) => !!shop && typeof shop.id === "number" && typeof shop.surface === "number" && typeof shop.level === "string"));
   const [nDeclared, setNDeclared] = usePersistentState("classement.nDeclared", true);
   const [tMode, setTMode] = usePersistentState<TMode>("classement.tMode", "temporary");
   const [pMode, setPMode] = usePersistentState<PMode>("classement.pMode", "general");
@@ -476,10 +480,16 @@ export function ErpWorkspace({
     calculation.total <= 0 ? null : type === "J" ? jCategoryNumber : type === "L" ? lCategoryNumber : genericCategoryNumber;
   const classifiedTotal = type === "L" ? lClassificationTotal : type === "J" ? calculation.total : genericClassificationTotal;
 
+  const alertsKey = JSON.stringify([
+    rBasementForbidden && `${gBasement} personnes en sous-sol : les écoles maternelles, crèches, haltes-garderies et jardins d’enfants y sont interdits (PE 2 § 2).`,
+    genericInvalid && "L’effectif en sous-sol et en étages dépasse l’effectif total du public : effectifs à corriger.",
+    lBasementInvalid && "L’effectif en sous-sol dépasse l’effectif total : effectifs à corriger.",
+    nDeclarationInvalid && "Places assises déclarées trop nombreuses pour la surface (limite : 1 place pour 2 m²).",
+  ].filter(Boolean));
   useEffect(() => {
     if (groupMode) return; // en mode groupement, c’est le GN 2 qui transmet le classement
-    onClassification?.({ type, category: classifiedCategory, total: classifiedTotal });
-  }, [onClassification, groupMode, type, classifiedCategory, classifiedTotal]);
+    onClassification?.({ type, category: classifiedCategory, total: classifiedTotal, alerts: JSON.parse(alertsKey) as string[] });
+  }, [onClassification, groupMode, type, classifiedCategory, classifiedTotal, alertsKey]);
 
   return (
     <section className="erp-builder">

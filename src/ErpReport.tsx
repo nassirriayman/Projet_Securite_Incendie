@@ -32,10 +32,12 @@ const dateLabel = (value: string) => {
 
 /** Avancement d’une partie : questions répondues / questions affichées. */
 export function partProgress(items: ReportItem[] = []) {
-  const total = items.length;
-  const answered = items.filter((item) => item.answer !== null).length;
-  const nc = items.filter((item) => item.status === "nc").length;
-  return { total, answered, nc, complete: total > 0 && answered === total };
+  const questions = items.filter((item) => item.kind === "question");
+  const total = questions.length;
+  const answered = questions.filter((item) => item.answer !== null).length;
+  const nc = questions.filter((item) => item.status === "nc").length;
+  const alerts = items.filter((item) => item.status === "alert").length;
+  return { total, answered, nc, alerts, complete: total > 0 && answered === total };
 }
 
 export function ErpReport({
@@ -44,7 +46,8 @@ export function ErpReport({
   classification,
   category,
   parts,
-  reports,
+  reports: allReports,
+  lastArticle,
   onGo,
 }: {
   project: ErpProject;
@@ -54,6 +57,8 @@ export function ErpReport({
   category?: number;
   parts: ReportPart[];
   reports: Record<string, ReportItem[]>;
+  /** Dernier article couvert, par exemple « CO 25 ». */
+  lastArticle: string;
   onGo: (view: string) => void;
 }) {
   const field = (key: keyof ErpProject) => ({
@@ -61,14 +66,31 @@ export function ErpReport({
     onChange: (event: { target: { value: string } }) => onProjectChange({ ...project, [key]: event.target.value }),
   });
 
+  const notApplicable = category === 5;
+  // En 5ᵉ catégorie, les articles CO ne s’appliquent pas : on ne garde que les points à lever.
+  const reports: Record<string, ReportItem[]> = notApplicable
+    ? Object.fromEntries(parts.map((part) => [part.view, (allReports[part.view] ?? []).filter((item) => item.status === "alert")]))
+    : allReports;
   const allItems = parts.flatMap((part) => reports[part.view] ?? []);
   const totals = {
     ok: allItems.filter((item) => item.status === "ok").length,
     nc: allItems.filter((item) => item.status === "nc").length,
     info: allItems.filter((item) => item.status === "info").length,
-    open: allItems.filter((item) => item.answer === null).length,
+    open: allItems.filter((item) => item.kind === "question" && item.answer === null).length,
   };
-  const notApplicable = category === 5;
+  const alerts = [
+    ...(classification?.alerts ?? []).map((text) => ({ where: "01 · Classement", article: "", text })),
+    ...parts.flatMap((part) => (reports[part.view] ?? [])
+      .filter((item) => item.status === "alert")
+      .map((item) => ({ where: `${part.number} · ${part.title}`, article: item.article, text: item.text ?? "" }))),
+  ];
+  const answered = allItems.filter((item) => item.answer !== null).length;
+  // Provisoire tant que la catégorie manque, qu’une question reste ouverte ou qu’un point est à lever.
+  const missing = [
+    !category && "la catégorie n’est pas déterminée",
+    totals.open > 0 && `${totals.open} question${totals.open > 1 ? "s restent" : " reste"} sans réponse`,
+    alerts.length > 0 && `${alerts.length} point${alerts.length > 1 ? "s sont" : " est"} à lever`,
+  ].filter(Boolean).join(", ");
   const today = new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
   return (
@@ -76,7 +98,7 @@ export function ErpReport({
       <header className="erp-builder-heading no-print">
         <span>Synthèse de l’analyse</span>
         <h1>Rapport ERP</h1>
-        <p>Toutes les non-conformités relevées dans les parties 01 à 07, prêtes à imprimer ou à enregistrer en PDF.</p>
+        <p>Toutes les non-conformités relevées dans toutes les parties, prêtes à imprimer ou à enregistrer en PDF.</p>
       </header>
 
       <section className="erp-question-card erp-report-form no-print" aria-labelledby="erp-project-title">
@@ -92,7 +114,7 @@ export function ErpReport({
         </div>
         <div className="erp-report-actions">
           <button type="button" className="primary-button" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button>
-          {totals.open > 0 && <span>{totals.open} question(s) encore sans réponse : le rapport reste provisoire.</span>}
+          {missing && <span>Rapport provisoire : {missing}.</span>}
         </div>
       </section>
 
@@ -102,9 +124,11 @@ export function ErpReport({
           <div>
             <span>Sécurité incendie · Établissement recevant du public</span>
             <h2>Rapport de vérification — dispositions constructives</h2>
-            <p>Règlement de sécurité contre l’incendie (arrêté du 25 juin 1980 modifié) · articles GN, PE 2 et CO 1 à CO 25</p>
+            <p>Règlement de sécurité contre l’incendie (arrêté du 25 juin 1980 modifié) · articles GN, PE 2 et CO 1 à {lastArticle}</p>
           </div>
         </header>
+
+        {missing && <p className="erp-report-draft"><b>Rapport provisoire.</b> L’analyse n’est pas terminée : {missing}. Il ne permet pas de conclure à la conformité.</p>}
 
         <div className="erp-report-project">
           <div><small>Établissement</small><strong>{project.name || "Sans nom"}</strong>{project.address && <span>{project.address}</span>}</div>
@@ -124,6 +148,17 @@ export function ErpReport({
           <p className="erp-report-banner">5ᵉ catégorie : les articles CO ne s’appliquent pas. L’établissement relève des articles PE (petits établissements).</p>
         )}
 
+        {alerts.length > 0 && (
+          <section className="erp-report-section">
+            <h3>Points à lever avant de conclure</h3>
+            <ol className="erp-report-list nc">
+              {alerts.map((alert) => (
+                <li key={alert.where + alert.text}><small>{alert.where}{alert.article && ` · ${alert.article}`}</small><strong>{alert.text}</strong></li>
+              ))}
+            </ol>
+          </section>
+        )}
+
         <div className="erp-report-kpis">
           <div className="danger"><strong>{totals.nc}</strong><span>Non-conformités</span></div>
           <div className="success"><strong>{totals.ok}</strong><span>Points conformes</span></div>
@@ -136,6 +171,12 @@ export function ErpReport({
           <table className="erp-report-table">
             <thead><tr><th>Partie</th><th>Articles</th><th>Réponses</th><th>Non-conformités</th></tr></thead>
             <tbody>
+              <tr>
+                <td><button type="button" className="erp-report-link" onClick={() => onGo("classement")}>01 · Classement</button></td>
+                <td>GN, PE 2</td>
+                <td>{classification?.category ? "Classé" : "À compléter"}</td>
+                <td>—</td>
+              </tr>
               {parts.map((part) => {
                 const progress = partProgress(reports[part.view]);
                 return (
@@ -154,7 +195,13 @@ export function ErpReport({
         <section className="erp-report-section">
           <h3>Non-conformités relevées</h3>
           {totals.nc === 0 ? (
-            <p className="erp-report-empty">{allItems.length ? "Aucune non-conformité relevée à ce stade." : "L’analyse n’est pas encore commencée."}</p>
+            <p className="erp-report-empty">{notApplicable
+              ? "Sans objet : les articles CO ne s’appliquent pas en 5ᵉ catégorie."
+              : answered === 0
+                ? "Aucune vérification faite : l’analyse n’est pas commencée."
+                : missing
+                  ? `Aucune non-conformité sur les ${answered} question(s) répondue(s). Les autres points n’ont pas été vérifiés.`
+                  : "Aucune non-conformité relevée."}</p>
           ) : (
             parts.map((part) => {
               const items = (reports[part.view] ?? []).filter((item) => item.status === "nc");
@@ -179,7 +226,7 @@ export function ErpReport({
 
         {totals.info > 0 && (
           <section className="erp-report-section">
-            <h3>Points d’information</h3>
+            <h3>Exigences et points d’information</h3>
             {parts.map((part) => {
               const items = (reports[part.view] ?? []).filter((item) => item.status === "info");
               if (!items.length) return null;
@@ -190,6 +237,24 @@ export function ErpReport({
                     {items.map((item, index) => (
                       <li key={`${item.article}-${index}`}><small>{item.article}</small><strong>{item.text}</strong></li>
                     ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </section>
+        )}
+
+        {totals.open > 0 && (
+          <section className="erp-report-section">
+            <h3>Questions restées sans réponse</h3>
+            {parts.map((part) => {
+              const items = (reports[part.view] ?? []).filter((item) => item.kind === "question" && item.answer === null);
+              if (!items.length) return null;
+              return (
+                <div className="erp-report-group" key={part.view}>
+                  <h4>{part.number} · {part.title}</h4>
+                  <ul className="erp-report-open">
+                    {items.map((item, index) => <li key={`${item.article}-${index}`}><b>{item.article}</b> {item.label}</li>)}
                   </ul>
                 </div>
               );

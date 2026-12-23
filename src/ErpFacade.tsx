@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import {
-  Card, QuestionList, SummaryAside, countIssues, createBuilder, useReport, fmt, useAnswers,
-  type Question, type ReportItem,
+  Card, QuestionList, SummaryAside, countIssues, AlertNotes, createBuilder, useReport, fmt, useAnswers,
+  type Question, type ReportItem, type ReportNote,
 } from "./coQuestions";
 
 type YesNo = "yes" | "no";
@@ -18,7 +18,8 @@ export const FACADE_ARTICLES: Array<{ id: FacadeSectionId; anchor: string; code:
 
 export function ErpFacade({
   sharedCategory,
-  sharedHeight,
+  sharedPublicHeight,
+  sharedTopHeight,
   sharedDistribution,
   sharedSleeping,
   sharedStacked,
@@ -28,8 +29,10 @@ export function ErpFacade({
   onReport,
 }: {
   sharedCategory?: number;
-  /** Plancher bas du dernier niveau (partie 02). */
-  sharedHeight?: number;
+  /** Plancher bas du dernier niveau accessible au public (partie 02). */
+  sharedPublicHeight?: number;
+  /** Plancher bas du dernier niveau du bâtiment, public ou non (partie 04). */
+  sharedTopHeight?: number;
   /** Distribution intérieure : traditional, sectors ou compartments (partie 02). */
   sharedDistribution?: string;
   /** Locaux à sommeil au-dessus du 1er étage (partie 03). */
@@ -52,13 +55,25 @@ export function ErpFacade({
   const co19 = builder("co19");
   let kinds: string | undefined;
   let height: number | undefined;
+  let heightConflict: string | undefined;
   if (!notApplicable) {
     kinds = co19.choice("kinds", "CO 19", "Quelles façades le bâtiment comporte-t-il ?", [
       { value: "with", label: "Avec baies" },
       { value: "blind", label: "Sans baie" },
       { value: "both", label: "Les deux" },
     ], { hint: "Baie = ouverture dans la façade (fenêtre, porte vitrée…). Les règles ne sont pas les mêmes pour les façades aveugles." });
-    height = sharedHeight ?? co19.number("height", "CO 21 · CO 22", "Hauteur du plancher bas du dernier niveau", "m", undefined, { hint: "Seuil clé : 8 m." });
+    // Les CO 21 et CO 22 visent le dernier niveau du bâtiment, même s’il n’est pas ouvert au public.
+    // Si le public est déjà à plus de 8 m, le bâtiment l’est forcément : inutile de demander.
+    height = sharedTopHeight
+      ?? (sharedPublicHeight !== undefined && sharedPublicHeight > 8 ? sharedPublicHeight : undefined);
+    if (height === undefined) {
+      const typed = co19.number("buildingHeight", "CO 21 · CO 22", "Hauteur du plancher bas du dernier niveau du bâtiment", "m", undefined, {
+        hint: `Tous les niveaux comptent, même non ouverts au public (bureaux, logements…). Seuil clé : 8 m.${sharedPublicHeight !== undefined ? ` Dernier niveau du public : ${fmt(sharedPublicHeight)} m (partie 02).` : ""}`,
+      });
+      if (typed !== undefined && sharedPublicHeight !== undefined && typed < sharedPublicHeight) {
+        heightConflict = `Hauteurs incohérentes : le dernier niveau du bâtiment (${fmt(typed)} m) serait plus bas que le dernier niveau du public (${fmt(sharedPublicHeight)} m, partie 02).`;
+      } else height = typed;
+    }
     co19.yesno("roofFacade", "CO 19 § 2", "Une partie de la toiture fait-elle façade (moins de 30° avec la verticale, sur plusieurs niveaux accessibles au public) ?", {
       infoYes: "Ces pans de toiture suivent aussi les règles des façades.",
     });
@@ -194,13 +209,18 @@ export function ErpFacade({
   /* ---------- Synthèse ---------- */
   const all: Question<FacadeSectionId>[] = [...co19.questions, ...co21.questions, ...co20.questions, ...co22.questions];
   const issuesKey = JSON.stringify(countIssues(FACADE_SECTIONS, all));
-  useReport(all, answers, onReport);
+  const notes: ReportNote[] = [];
+  if (heightConflict) notes.push({ article: "CO 21 · CO 22", status: "alert", text: heightConflict });
+  if (cdText) notes.push({ article: "CO 21 § 3", status: "info", text: cdText });
+  useReport(all, answers, onReport, { notes });
   useEffect(() => {
     onIssuesChange?.(JSON.parse(issuesKey));
   }, [issuesKey, onIssuesChange]);
 
   const sharedLines = [
-    sharedHeight !== undefined ? `hauteur ${fmt(sharedHeight)} m (partie 02)` : "",
+    sharedTopHeight !== undefined
+      ? `dernier niveau du bâtiment à ${fmt(sharedTopHeight)} m (partie 04)`
+      : sharedPublicHeight !== undefined && sharedPublicHeight > 8 ? `bâtiment à plus de 8 m, car le public est à ${fmt(sharedPublicHeight)} m (partie 02)` : "",
     sharedDistribution ? `distribution ${sharedDistribution === "sectors" ? "par secteurs" : sharedDistribution === "compartments" ? "par compartiments" : "traditionnelle"} (partie 02)` : "",
     sharedSleeping ? `sommeil au-dessus du 1ᵉʳ étage : ${sharedSleeping === "yes" ? "oui" : "non"} (partie 03)` : "",
     sharedStacked ? `tiers au-dessus ou au-dessous : ${sharedStacked === "yes" ? "oui" : "non"} (partie 03)` : "",
@@ -224,6 +244,7 @@ export function ErpFacade({
               <>
                 {sharedLines.length > 0 && <p className="co-line">Repris des autres parties : {sharedLines.join(" · ")}.</p>}
                 <QuestionList questions={co19.questions} answers={answers} onAnswer={onAnswer} />
+                <AlertNotes notes={notes} />
                 <p className="co-line">L’instruction technique relative aux façades donne des solutions admises sans essai (CO 19 § 3).</p>
               </>
             )}
