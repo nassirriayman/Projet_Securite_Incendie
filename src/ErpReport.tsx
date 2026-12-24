@@ -1,4 +1,6 @@
-import type { ReportItem } from "./coQuestions";
+import type { QuestionNote, ReportItem } from "./coQuestions";
+import { BuildingView, type ZoneState } from "./BuildingView";
+import { describeVolume, placeLabel, volumeName, volumesOf, type BuildingModel } from "./buildingModel";
 import { ACTION_LABEL, followKey, shortDate, withSubject, type JournalEntry, type SuiviRow } from "./ErpSuivi";
 import { ERP_TYPES, type ErpClassification } from "./ErpWorkspace";
 
@@ -42,11 +44,11 @@ export function partProgress(items: ReportItem[] = []) {
 }
 
 /** Suivi de l’action corrective, sous la non-conformité. Il ne change pas le verdict. */
-function FollowLine({ row }: { row?: SuiviRow }) {
-  if (!row || (row.status === "todo" && !row.owner && !row.due && !row.note)) return null;
+function FollowLine({ row, model }: { row?: SuiviRow; model: BuildingModel }) {
+  if (!row || (row.status === "todo" && !row.owner && !row.due && !row.note && !row.place)) return null;
   return (
     <span>
-      Suivi : {ACTION_LABEL[row.status].toLowerCase()}{row.owner && `, ${row.owner}`}{row.due && `, échéance le ${shortDate(row.due)}`}.{row.note && ` ${row.note}`}
+      {row.place && `Lieu : ${placeLabel(model, row.place)}. `}Suivi : {ACTION_LABEL[row.status].toLowerCase()}{row.owner && `, ${row.owner}`}{row.due && `, échéance le ${shortDate(row.due)}`}.{row.note && ` ${row.note}`}
     </span>
   );
 }
@@ -78,6 +80,9 @@ export function ErpReport({
   reports: allReports,
   rows,
   journal,
+  notes,
+  model,
+  states,
   lastArticle,
   onGo,
 }: {
@@ -90,6 +95,10 @@ export function ErpReport({
   reports: Record<string, ReportItem[]>;
   rows: SuiviRow[];
   journal: JournalEntry[];
+  /** Observations du vérificateur, question par question (« partie|question »). */
+  notes: Record<string, QuestionNote>;
+  model: BuildingModel;
+  states: Record<string, ZoneState>;
   /** Dernier article couvert, par exemple « CO 25 ». */
   lastArticle: string;
   onGo: (view: string) => void;
@@ -119,6 +128,8 @@ export function ErpReport({
     totals.open > 0 && `${totals.open} question${totals.open > 1 ? "s restent" : " reste"} sans réponse`,
     alerts.length > 0 && `${alerts.length} point${alerts.length > 1 ? "s sont" : " est"} à lever`,
   ].filter(Boolean).join(", ");
+  const noteList = Object.entries(notes).filter(([, note]) => note.text.trim());
+  const volumes = volumesOf(model);
   const reserves = rows.filter((row) => row.kind === "reserve");
   const today = new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
@@ -187,6 +198,15 @@ export function ErpReport({
           <div className="muted"><strong>{totals.open}</strong><span>Questions sans réponse</span></div>
         </div>
 
+        {model.configured && (
+          <section className="erp-report-section erp-report-building">
+            <h3>Bâtiment</h3>
+            {volumes.map((volume) => <p key={volume.id}>{volumes.length > 1 && <b>{volumeName(model, volume.id)} : </b>}{describeVolume(volume)}.</p>)}
+            <BuildingView model={model} states={states} mode="detail" fixedWidth={690} maxHeight={330} />
+            <p className="muted">Schéma de repérage sans échelle, établi à partir du dossier. Il ne remplace pas les plans. Les couleurs reprennent l’état des réponses : rouge, non-conformité ; ambre, à vérifier ; vert, conforme ; bleu, renseigné sans verdict ; gris, sans réponse ; pointillés, à préciser.</p>
+          </section>
+        )}
+
         <section className="erp-report-section">
           <h3>Avancement par partie</h3>
           <table className="erp-report-table">
@@ -236,7 +256,7 @@ export function ErpReport({
                         <small>{item.article}</small>
                         <strong>{withSubject(item)}</strong>
                         <span>Constat : {item.label} Réponse : {item.answer}.</span>
-                        <FollowLine row={rows.find((row) => row.key === followKey(part.view, item))} />
+                        <FollowLine row={rows.find((row) => row.key === followKey(part.view, item))} model={model} />
                       </li>
                     ))}
                   </ol>
@@ -288,7 +308,16 @@ export function ErpReport({
           <section className="erp-report-section">
             <h3>Réserves complémentaires</h3>
             <ul className="erp-report-list">
-              {reserves.map((row) => <li key={row.key}><small>{parts.find((part) => part.view === row.part)?.title ?? "Général"}</small><strong>{row.text}</strong><FollowLine row={row} /></li>)}
+              {reserves.map((row) => <li key={row.key}><small>{parts.find((part) => part.view === row.part)?.title ?? "Général"}</small><strong>{row.text}</strong><FollowLine row={row} model={model} /></li>)}
+            </ul>
+          </section>
+        )}
+
+        {noteList.length > 0 && (
+          <section className="erp-report-section">
+            <h3>Observations du vérificateur</h3>
+            <ul className="erp-report-list">
+              {noteList.map(([key, note]) => <li key={key}><small>{note.article}, {parts.find((part) => key.startsWith(`${part.view}|`))?.title}</small><strong>{note.text}</strong><span>{note.label}</span></li>)}
             </ul>
           </section>
         )}

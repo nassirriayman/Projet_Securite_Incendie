@@ -42,6 +42,7 @@ export function ErpSearch({ entries, onPick, onClose }: { entries: SearchEntry[]
           ))}
         </ul>
       )}
+      <p className="shortcuts"><kbd>S</kbd> question suivante sans réponse <kbd>O</kbd> <kbd>N</kbd> répondre oui ou non à la question active</p>
     </Modal>
   );
 }

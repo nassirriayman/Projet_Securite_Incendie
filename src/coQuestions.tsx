@@ -1,6 +1,6 @@
-import { useEffect, useId, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { usePersistentState } from "./persist";
-import { Badge, type BadgeTone } from "./ui";
+import { Badge, Icon, type BadgeTone } from "./ui";
 
 /* ------------------------------------------------------------------ */
 /*  Moteur de questions partagé par les parties ERP (CO 1 à CO 10…)    */
@@ -119,6 +119,31 @@ export function createBuilder<S extends string>(section: S, answers: Record<stri
 /*  Affichage                                                          */
 /* ------------------------------------------------------------------ */
 
+/** Observations écrites par le vérificateur, question par question. */
+export type QuestionNote = { article: string; label: string; text: string };
+type NotesValue = { notes: Record<string, QuestionNote>; setNote: (id: string, note: QuestionNote | null) => void };
+export const QuestionNotes = createContext<NotesValue | null>(null);
+
+function NoteField({ question }: { question: Question }) {
+  const context = useContext(QuestionNotes);
+  const [open, setOpen] = useState(false);
+  if (!context) return null;
+  const note = context.notes[question.id]?.text ?? "";
+  if (!open && !note) {
+    return <button type="button" className="note-button" aria-label={`Ajouter une observation : ${question.label}`} title="Ajouter une observation" onClick={() => setOpen(true)}><Icon name="edit" /></button>;
+  }
+  return (
+    <label className="note-field">
+      <span>Observation</span>
+      <textarea
+        rows={2} value={note} autoFocus={open} placeholder="Constat sur place, document vu, point à confirmer…"
+        onChange={(event) => context.setNote(question.id, { article: question.article, label: question.label, text: event.target.value })}
+        onBlur={() => { if (!note.trim()) { context.setNote(question.id, null); setOpen(false); } }}
+      />
+    </label>
+  );
+}
+
 const RESULT_BADGE: Record<Status, { tone: BadgeTone; label: string }> = {
   ok: { tone: "ok", label: "Conforme" },
   nc: { tone: "nc", label: "Non conforme" },
@@ -149,7 +174,7 @@ export function QuestionList({
         const value = answers[question.id];
         const titleId = `${listId}-${question.id}`;
         return (
-          <div className={`co-q ${question.nested ? "nested" : ""}`} data-key={question.id} data-state={value === undefined ? "open" : question.result?.status ?? "answered"} key={question.id}>
+          <div className={`co-q ${question.nested ? "nested" : ""}`} data-key={question.id} data-kind={question.kind} data-state={value === undefined ? "open" : question.result?.status ?? "answered"} key={question.id}>
             <span className="co-q-index">{question.nested ? "↳" : String(index).padStart(2, "0")}</span>
             <div className="co-q-copy">
               <h3 id={titleId}>{question.label}</h3>
@@ -210,6 +235,7 @@ export function QuestionList({
                 </select>
               )}
             </div>
+            <NoteField question={question} />
             {question.result && (
               <p className={`co-q-result ${question.result.status}`}>
                 <Badge tone={RESULT_BADGE[question.result.status].tone}>{RESULT_BADGE[question.result.status].label}</Badge>
@@ -316,6 +342,8 @@ export type ReportItem = {
   kind: "question" | "note";
   /** Identifiant de la question dans sa partie, pour y revenir depuis le suivi ou la recherche. */
   id: string;
+  /** Article de rattachement (carte de la partie). Vide pour une note. */
+  section: string;
   article: string;
   label: string;
   answer: string | null;
@@ -347,6 +375,7 @@ export function useReport(
       return {
         kind: "question",
         id: question.id,
+        section: question.section,
         article: owner ? `${question.article} · ${owner}` : question.article,
         label: question.label,
         answer: answerText(question, answers[question.id]),
@@ -355,7 +384,7 @@ export function useReport(
       };
     });
   notes.forEach((note) => {
-    if (note) items.push({ kind: "note", id: "", article: note.article, label: "", answer: null, status: note.status, text: note.text });
+    if (note) items.push({ kind: "note", id: "", section: "", article: note.article, label: "", answer: null, status: note.status, text: note.text });
   });
   const key = JSON.stringify(items);
   useEffect(() => {

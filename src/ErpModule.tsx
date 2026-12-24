@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { ErpWorkspace, type ErpClassification } from "./ErpWorkspace";
 import { CO_ARTICLES, ErpConstruction } from "./ErpConstruction";
 import { ErpIsolement, ISO_ARTICLES } from "./ErpIsolement";
@@ -7,11 +7,13 @@ import { ErpCouverture, ROOF_ARTICLES } from "./ErpCouverture";
 import { ErpFacade, FACADE_ARTICLES } from "./ErpFacade";
 import { ErpDistribution, DISTRIB_ARTICLES } from "./ErpDistribution";
 import { ErpReport, EMPTY_PROJECT, ProjectFields, categoryLabel, partProgress, type ErpProject } from "./ErpReport";
-import { ErpDashboard } from "./ErpDashboard";
-import { ErpSuivi, followKey, suiviRows, useSuivi } from "./ErpSuivi";
+import { ErpDashboard, classState, partState } from "./ErpDashboard";
+import { ErpSuivi, ReserveModal, followKey, suiviRows, useSuivi, type Suivi } from "./ErpSuivi";
+import { BuildingConfigModal } from "./BuildingConfigForm";
+import { EMPTY_BUILDING, buildModel, isBuildingConfig, readFacts, type BuildingConfig } from "./buildingModel";
 import { ErpSearch, type SearchEntry } from "./ErpSearch";
 import { downloadErpExport } from "./ErpErrorBoundary";
-import type { ReportItem } from "./coQuestions";
+import { QuestionNotes, type QuestionNote, type ReportItem } from "./coQuestions";
 import { ConfirmModal, Icon, Modal, type ConfirmRequest } from "./ui";
 import { clearErpStorage, importErpStorage, readErpExport, usePersistentState, useSaveState } from "./persist";
 
@@ -47,6 +49,23 @@ const slug = (text: string) =>
 
 const SAVE_LABEL = { saved: "Enregistré", saving: "Enregistrement…", error: "Non enregistré", conflict: "Autre onglet ouvert" };
 
+/** Observations d’une partie : chaque question lit et écrit la sienne. */
+function PartNotes({ view, suivi, children }: { view: PartView; suivi: Suivi; children: ReactNode }) {
+  const { notes, setNotes } = suivi;
+  const value = useMemo(() => ({
+    notes: Object.fromEntries(Object.entries(notes).filter(([key]) => key.startsWith(`${view}|`)).map(([key, note]) => [key.slice(view.length + 1), note])),
+    setNote: (id: string, note: QuestionNote | null) => setNotes((current) => {
+      const next = { ...current };
+      if (note) next[`${view}|${id}`] = note; else delete next[`${view}|${id}`];
+      return next;
+    }),
+  }), [notes, setNotes, view]);
+  return <QuestionNotes.Provider value={value}>{children}</QuestionNotes.Provider>;
+}
+
+/** Vrai si une touche seule doit rester de la saisie. */
+const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
 export function ErpModule({ onHome }: { onHome: () => void }) {
   const [view, setView] = usePersistentState<ErpView>("menu.view", "tableau", (stored) => VIEWS.includes(stored));
   // Une seule partie dépliée à la fois : le menu reste court.
@@ -70,6 +89,11 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
   const [issues, setIssues] = useState<Record<string, number>>({});
   const [reports, setReports] = useState<Record<string, ReportItem[]>>({});
   const [project, setProject] = usePersistentState<ErpProject>("project", EMPTY_PROJECT);
+  const [buildingConfig, setBuildingConfig] = usePersistentState<BuildingConfig>("building", EMPTY_BUILDING, isBuildingConfig);
+  const [configuring, setConfiguring] = useState(false);
+  const [reservePlace, setReservePlace] = useState<string | null>(null);
+  /** Partie sélectionnée dans la vue d’ensemble : commune au schéma et au menu. */
+  const [picked, setPicked] = useState<string | null>(null);
   const suivi = useSuivi();
   const importInput = useRef<HTMLInputElement>(null);
   // Un rappel par partie : chaque partie envoie son bilan, rangé sous son nom.
@@ -78,6 +102,13 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
     [],
   );
   const rows = suiviRows(GROUPS, category === 5 ? {} : reports, suivi);
+  const people = classification?.category ? classification.total : undefined;
+  const facts = useMemo(() => readFacts(reports, { publicHeight: height, topHeight, distribution, people }), [reports, height, topHeight, distribution, people]);
+  const model = useMemo(() => buildModel(buildingConfig, facts), [buildingConfig, facts]);
+  const states = useMemo(() => ({
+    classement: classState(classification),
+    ...Object.fromEntries(GROUPS.map((group) => [group.view, partState(reports[group.view], category === 5)])),
+  }), [classification, reports, category]);
   const openRows = rows.filter((row) => row.kind !== "gone" && row.status !== "done").length;
 
   useEffect(() => {
@@ -87,10 +118,20 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
   }, [toast]);
   const notify = (text: string) => setToast({ text });
 
+  const shortcuts = useRef({ next: () => {} });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setSearching(true); }
       if (event.key === "Escape") setDrawer(false);
+      // Saisie au clavier : O / N répond à la question active, S passe à la suivante sans réponse.
+      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target) || document.querySelector("dialog[open]")) return;
+      const key = event.key.toLowerCase();
+      if (key === "s") { event.preventDefault(); shortcuts.current.next(); }
+      if (key === "o" || key === "n") {
+        const question = document.activeElement?.closest<HTMLElement>('.co-q[data-kind="yesno"]');
+        const button = question?.querySelectorAll<HTMLButtonElement>(".choices button")[key === "o" ? 0 : 1];
+        if (button && button.getAttribute("aria-pressed") !== "true") { event.preventDefault(); button.focus(); button.click(); }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -136,8 +177,14 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
   };
   const visibleQuestions = () => [...document.querySelectorAll<HTMLElement>(".erp-shell-content > div:not([hidden]) .co-q")];
 
+  const pick = (next: string | null) => {
+    setPicked(next);
+    if (next) setOpenGroup(next);
+  };
+
   const go = (next: ErpView, anchor?: string, questionId?: string) => {
     setView(next);
+    setPicked(null);
     setActiveAnchor(anchor ?? null);
     setOpenGroup(next);
     setDrawer(false);
@@ -153,15 +200,22 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
       if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
     }, 30);
   };
-  /** Ouvre une partie, sur la question d’une ligne du suivi si elle est donnée. */
-  const goRow = (next: string, rowKey?: string) =>
-    go(next as ErpView, undefined, rowKey ? reports[next]?.find((entry) => followKey(next, entry) === rowKey)?.id : undefined);
+  /** Ouvre une partie, sur la question ou l’article demandé. */
+  const goTo = (next: string, target: { rowKey?: string; question?: string; anchor?: string } = {}) =>
+    go(next as ErpView, target.anchor, target.rowKey ? reports[next]?.find((entry) => followKey(next, entry) === target.rowKey)?.id : target.question);
+  /** Dans la vue d’ensemble, un premier clic du menu sélectionne la zone du schéma ; un second ouvre la partie. */
+  const fromMenu = (next: ErpView) => {
+    const wide = window.matchMedia("(min-width: 981px)").matches;
+    if (view === "tableau" && wide && picked !== next) pick(next); else go(next);
+  };
   const nextOpenQuestion = () => {
     const questions = visibleQuestions();
     const current = questions.findIndex((item) => item.contains(document.activeElement));
     const isOpen = (item: HTMLElement) => item.dataset.state === "open";
     focusQuestion(questions.slice(current + 1).find(isOpen) ?? questions.find(isOpen));
   };
+
+  shortcuts.current.next = nextOpenQuestion;
 
   const group = GROUPS.find((item) => item.view === view);
   const progress = group ? partProgress(reports[group.view]) : undefined;
@@ -188,8 +242,8 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
           <button type="button" className={`nav-item ${view === "rapport" ? "active" : ""}`} aria-current={view === "rapport" ? "page" : undefined} onClick={() => go("rapport")}><Icon name="report" /><strong>Rapport</strong></button>
 
           <p className="nav-label">Contrôle</p>
-          <button type="button" className={`nav-item ${view === "classement" ? "active" : ""}`} aria-current={view === "classement" ? "page" : undefined} onClick={() => go("classement")}>
-            <span className="nav-number">01</span><span><strong>Classement</strong><small>{classification?.category ? categoryLabel(classification.category) : "À déterminer"}</small></span>
+          <button type="button" className={`nav-item ${view === "classement" ? "active" : ""} ${picked === "classement" ? "picked" : ""}`} aria-current={view === "classement" ? "page" : undefined} onClick={() => fromMenu("classement")}>
+            <span className={`nav-number tone-${states.classement.tone}`}>01</span><span><strong>Classement</strong><small>{classification?.category ? categoryLabel(classification.category) : "À déterminer"}</small></span>
           </button>
           {GROUPS.map((item) => {
             const open = openGroup === item.view;
@@ -198,8 +252,8 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
             return (
               <div className="erp-nav-group" key={item.view}>
                 <div className="erp-nav-group-row">
-                  <button type="button" className={`nav-item ${view === item.view ? "active" : ""}`} aria-current={view === item.view ? "page" : undefined} onClick={() => go(item.view)}>
-                    <span className="nav-number">{item.number}</span>
+                  <button type="button" className={`nav-item ${view === item.view ? "active" : ""} ${picked === item.view ? "picked" : ""}`} aria-current={view === item.view ? "page" : undefined} onClick={() => fromMenu(item.view)}>
+                    <span className={`nav-number tone-${(states as Record<string, { tone: string }>)[item.view].tone}`}>{item.number}</span>
                     <span><strong>{item.title}</strong><small>{item.subtitle.replace("Articles ", "")}{state.total > 0 && <span className="nav-progress">{state.complete ? <Icon name="check" /> : null}<b>{state.answered}/{state.total}</b></span>}</small></span>
                     {state.nc > 0
                       ? <span className="nav-danger" aria-label={`${state.nc} non-conformité(s)`}>{state.nc}</span>
@@ -236,7 +290,7 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
           {progress && progress.total > 0 && (
             <div className="part-status">
               <span className="meter"><i><b style={{ width: `${(progress.answered / progress.total) * 100}%` }} /></i>{progress.answered} / {progress.total}</span>
-              {!progress.complete && <button type="button" className="outline-button small" onClick={nextOpenQuestion}>Question suivante</button>}
+              {!progress.complete && <button type="button" className="outline-button small" title="Raccourci : S" onClick={nextOpenQuestion}>Question suivante</button>}
             </div>
           )}
           <span className={`save-state ${saveState}`} role="status"><Icon name="save" /><span>{SAVE_LABEL[saveState]}</span></span>
@@ -247,22 +301,26 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
 
         <main className="erp-shell-content">
           <div hidden={view !== "tableau"}>
-            <ErpDashboard project={project} classification={classification} category={category} parts={GROUPS} reports={reports} rows={rows} journal={suivi.journal} onGo={goRow} onEditProject={() => setEditingProject(true)} />
+            <ErpDashboard
+              project={project} classification={classification} category={category} parts={GROUPS} reports={reports} rows={rows} journal={suivi.journal}
+              model={model} states={states} selected={picked} onSelect={pick} onGo={goTo}
+              onEditProject={() => setEditingProject(true)} onConfigure={() => setConfiguring(true)} onAddReserve={setReservePlace}
+            />
           </div>
           <div hidden={view !== "classement"}><ErpWorkspace onClassification={handleClassification} /></div>
-          <div hidden={view !== "construction"}>
+          <div hidden={view !== "construction"}><PartNotes view="construction" suivi={suivi}>
             <ErpConstruction classification={classification} onReport={reportHandlers.construction} onIssuesChange={handleIssues} onHeightChange={setHeight} onCategoryChange={setCategory} onDistributionChange={setDistribution} />
-          </div>
-          <div hidden={view !== "isolement"}>
+          </PartNotes></div>
+          <div hidden={view !== "isolement"}><PartNotes view="isolement" suivi={suivi}>
             <ErpIsolement sharedHeight={height} sharedCategory={category} onReport={reportHandlers.isolement} onIssuesChange={handleIssues} onStackedChange={setStackedInfo} />
-          </div>
-          <div hidden={view !== "structure"}>
+          </PartNotes></div>
+          <div hidden={view !== "structure"}><PartNotes view="structure" suivi={suivi}>
             <ErpStructure sharedCategory={category} sharedPublicHeight={height} stackedTiers={stackedInfo} onReport={reportHandlers.structure} onIssuesChange={handleIssues} onOccupationChange={setOccupation} onStabilityChange={setStability} onTopHeightChange={setTopHeight} />
-          </div>
-          <div hidden={view !== "couverture"}>
+          </PartNotes></div>
+          <div hidden={view !== "couverture"}><PartNotes view="couverture" suivi={suivi}>
             <ErpCouverture sharedCategory={category} sharedLateral={stackedInfo.lateral} onReport={reportHandlers.couverture} onIssuesChange={handleIssues} />
-          </div>
-          <div hidden={view !== "facade"}>
+          </PartNotes></div>
+          <div hidden={view !== "facade"}><PartNotes view="facade" suivi={suivi}>
             <ErpFacade
               sharedCategory={category}
               sharedPublicHeight={height}
@@ -275,8 +333,8 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
               onReport={reportHandlers.facade}
               onIssuesChange={handleIssues}
             />
-          </div>
-          <div hidden={view !== "distribution"}>
+          </PartNotes></div>
+          <div hidden={view !== "distribution"}><PartNotes view="distribution" suivi={suivi}>
             <ErpDistribution
               sharedCategory={category}
               sharedDistribution={distribution}
@@ -285,10 +343,10 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
               onReport={reportHandlers.distribution}
               onIssuesChange={handleIssues}
             />
-          </div>
-          <div hidden={view !== "suivi"}><ErpSuivi rows={rows} parts={GROUPS} suivi={suivi} onGo={goRow} onToast={notify} /></div>
+          </PartNotes></div>
+          <div hidden={view !== "suivi"}><ErpSuivi rows={rows} parts={GROUPS} suivi={suivi} model={model} onGo={(next, rowKey) => goTo(next, { rowKey })} onToast={notify} /></div>
           <div hidden={view !== "rapport"} className="erp-report-host">
-            <ErpReport project={project} onProjectChange={setProject} classification={classification} category={category} parts={GROUPS} reports={reports} rows={rows} journal={suivi.journal} lastArticle={LAST_ARTICLE} onGo={(next) => go(next as ErpView)} />
+            <ErpReport project={project} onProjectChange={setProject} classification={classification} category={category} parts={GROUPS} reports={reports} rows={rows} journal={suivi.journal} notes={suivi.notes} model={model} states={states} lastArticle={LAST_ARTICLE} onGo={(next) => go(next as ErpView)} />
           </div>
 
           {(nextView || previousView) && (
@@ -307,6 +365,8 @@ export function ErpModule({ onHome }: { onHome: () => void }) {
           <div className="modal-actions"><button type="button" className="primary-button" onClick={() => setEditingProject(false)}>Terminé</button></div>
         </Modal>
       )}
+      {configuring && <BuildingConfigModal config={buildingConfig} facts={facts} states={states} onChange={setBuildingConfig} onClose={() => setConfiguring(false)} />}
+      {reservePlace !== null && <ReserveModal parts={GROUPS} suivi={suivi} model={model} place={reservePlace} onClose={() => setReservePlace(null)} onToast={notify} />}
       {confirm && <ConfirmModal request={confirm} onClose={() => setConfirm(null)} />}
       <div className="toast-zone" role="status">{toast && <p className={`toast ${toast.error ? "error" : ""}`}><Icon name={toast.error ? "alert" : "check"} />{toast.text}</p>}</div>
     </div>

@@ -13,7 +13,7 @@ Site en ligne : <https://nassirriayman.github.io/Projet_Securite_Incendie/>
 1. On répond à des questions sur le bâtiment. Seules les questions utiles s’affichent, selon les réponses précédentes.
 2. Chaque réponse donne un résultat d’une ligne, avec l’article : **conforme**, **non conforme** ou **information**.
 3. Les réponses déjà données sont reprises d’une partie à l’autre (hauteur, catégorie, mode de distribution, stabilité au feu…), pour ne jamais poser deux fois la même question.
-4. La **vue d’ensemble** montre une coupe du bâtiment : chaque partie du règlement y est colorée selon son état, et un clic l’ouvre. Elle indique aussi la prochaine étape.
+4. La **vue d’ensemble** dessine **le bâtiment du dossier** (plain-pied, étages, sous-sols, ailes, bâtiments séparés). Chaque partie du règlement y est colorée selon son état, et un clic affiche son détail. Rien n’est inventé : ce qui n’est pas renseigné reste en pointillés. Elle indique aussi la prochaine étape.
 5. L’écran **Non-conformités et suivi** permet de noter le responsable, l’échéance et l’observation de chaque écart, d’ajouter des réserves et de tenir le journal des interventions. Le suivi ne change jamais un verdict.
 6. La **recherche** (Ctrl + K) mène à un article ou à une question.
 7. La partie **Rapport** rassemble l’identification du projet, le classement, l’avancement et toutes les non-conformités. Elle s’imprime en A4 ou s’enregistre en PDF.
@@ -36,7 +36,10 @@ Site en ligne : <https://nassirriayman.github.io/Projet_Securite_Incendie/>
 | `ErpCouverture.tsx` | 05 · Couvertures (CO 16 à CO 18). |
 | `ErpFacade.tsx` | 06 · Façades (CO 19 à CO 22). |
 | `ErpDistribution.tsx` | 07 · Distribution intérieure (CO 23 à CO 25). |
-| `ErpDashboard.tsx` | Vue d’ensemble : coupe du bâtiment, indicateurs, prochaine étape. |
+| `ErpDashboard.tsx` | Vue d’ensemble : schéma du bâtiment, avancement, panneau de détail, prochaine étape. |
+| `buildingModel.ts` | Modèle du bâtiment : fiche de configuration + réponses → ce que l’on peut dessiner, ce qui manque, ce qui se contredit. |
+| `BuildingView.tsx` | Moteur de dessin SVG : construit la coupe à partir du modèle (niveaux, sous-sols, ailes, bâtiments, tiers). |
+| `BuildingConfigForm.tsx` | Fiche « Configuration du bâtiment ». |
 | `ErpSuivi.tsx` | Non-conformités, actions correctives, réserves et journal. |
 | `ErpSearch.tsx` | Recherche rapide. |
 | `ErpReport.tsx` | Rapport imprimable. |
@@ -57,6 +60,12 @@ Chaque partie suit le même modèle :
 4. dans `ErpModule.tsx`, ajouter le nom de la partie au type `ErpView`, une ligne dans la liste `GROUPS` et le bloc qui l’affiche.
 
 Les numéros, l’affichage, le comptage des non-conformités, l’avancement, l’enregistrement et le rapport fonctionnent alors tout seuls.
+
+## Le schéma du bâtiment
+
+- Les formes viennent de la fiche « Configuration du bâtiment » et des réponses. Une donnée absente vaut `null` et s’affiche « à préciser ».
+- Les couleurs viennent uniquement des résultats du questionnaire. Le schéma ne crée aucun verdict et ne remplace pas un plan.
+- La fiche ne modifie aucune réponse. Si elle contredit le questionnaire, l’écran le signale.
 
 ## Règles de design
 
